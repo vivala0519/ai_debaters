@@ -1,9 +1,10 @@
 import "server-only";
+import { HISTORY_RESEARCH_HEADER } from "../history";
 import { readCookie, sessionCookieName } from "./auth-core";
 import { firebaseAdminConfigurationPresent, firebaseAdminConfigured } from "./firebase-admin";
 import { siteOrigin } from "./site-auth";
 
-const headers = { "Cache-Control": "private, no-store", Vary: "Cookie", "X-Content-Type-Options": "nosniff", "Content-Type": "application/json; charset=utf-8" };
+const headers = { "Cache-Control": "private, no-store", Vary: `Cookie, ${HISTORY_RESEARCH_HEADER}`, "X-Content-Type-Options": "nosniff", "Content-Type": "application/json; charset=utf-8" };
 const localHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 export class HistoryRelayError extends Error {
@@ -34,6 +35,7 @@ export async function relayHistoryRequest(request: Request, userId: string, inpu
       headers: {
         Cookie: `${sessionCookieName(target.origin)}=${token}`,
         "X-Prism-History-Owner": userId,
+        ...(request.headers.get(HISTORY_RESEARCH_HEADER) === "1" ? { [HISTORY_RESEARCH_HEADER]: "1" } : {}),
         ...(request.method !== "GET" ? { Origin: target.origin, "Content-Type": "application/json" } : {}),
       },
       ...(request.method !== "GET" ? { body: JSON.stringify(input) } : {}),

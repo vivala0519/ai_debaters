@@ -1,13 +1,17 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import type { Firestore } from "firebase-admin/firestore";
-import { HISTORY_LIMIT, mergeHistory, parseHistoryClear, parseHistoryDebate, parseHistoryUpload, type HistorySnapshot } from "../history";
+import { HISTORY_LIMIT, HistoryInputError, mergeHistory, parseHistoryClear, parseHistoryDebate, parseHistoryDelete, parseHistoryUpload, type HistorySnapshot, type SavedDebate } from "../history";
 import { firebaseAdminConfigurationPresent, firebaseAdminConfigured, historyFirestore } from "./firebase-admin";
 
 const STORE_ERROR = "토론 기록을 동기화하지 못했습니다. 서버 설정과 연결을 확인해주세요.";
 const COLLECTION = "prismHistory";
-type HistoryState = Omit<HistorySnapshot, "enabled">;
+type HistoryState = Pick<HistorySnapshot, "history" | "generation" | "clearedAt">;
 type Metadata = { version: 1; generation: number; clearedAt: number | null; revision: number; cleanupPending: boolean };
+type HistoryChange =
+  | { kind: "append"; generation: number; history: SavedDebate[] }
+  | { kind: "remove"; generation: number; id: string }
+  | { kind: "clear"; generation: number; clearedAt: number };
 
 export class HistoryStoreError extends Error {
   readonly status = 503;
@@ -23,7 +27,7 @@ export class HistoryConflictError extends Error {
 // include metadata and records from the same transaction snapshot.
 export interface HistoryRepository {
   read(documentId: string): Promise<HistoryState>;
-  update(documentId: string, mutate: (previous: HistoryState) => HistoryState, metadataOnly?: boolean): Promise<HistoryState>;
+  update(documentId: string, change: HistoryChange): Promise<string[]>;
   cleanup(documentId: string): Promise<void>;
 }
 
@@ -49,13 +53,22 @@ export function createHistoryStore(repository: HistoryRepository, now = Date.now
       const upload = parseHistoryUpload(input, now());
       try {
         const owner = userDocumentId(userId);
-        await repository.update(owner, previous => {
-          const state = sanitizeState(previous, now());
-          if (state.generation !== upload.generation) throw new HistoryConflictError();
-          return { ...state, history: mergeHistory(state.history, upload.history, state.clearedAt) };
-        });
+        const deletedIds = await repository.update(owner, { kind: "append", ...upload });
         await repository.cleanup(owner);
-        return snapshot(sanitizeState(await repository.read(owner), now()));
+        const state = snapshot(sanitizeState(await repository.read(owner), now()));
+        return deletedIds.length ? { ...state, deletedIds } : state;
+      } catch (error) {
+        if (error instanceof HistoryConflictError) throw error;
+        throw new HistoryStoreError();
+      }
+    },
+    async remove(userId: string, input: unknown): Promise<HistorySnapshot> {
+      const { generation, id } = parseHistoryDelete(input);
+      if (id === undefined) throw new HistoryInputError();
+      try {
+        const owner = userDocumentId(userId);
+        await repository.update(owner, { kind: "remove", generation, id });
+        return { ...snapshot(sanitizeState(await repository.read(owner), now())), deletedIds: [id] };
       } catch (error) {
         if (error instanceof HistoryConflictError) throw error;
         throw new HistoryStoreError();
@@ -66,12 +79,7 @@ export function createHistoryStore(repository: HistoryRepository, now = Date.now
       try {
         const owner = userDocumentId(userId);
         try {
-          await repository.update(owner, previous => {
-            const state = sanitizeState(previous, now());
-            if (state.generation !== generation) throw new HistoryConflictError();
-            if (state.generation >= Number.MAX_SAFE_INTEGER - 1) throw new HistoryStoreError();
-            return { history: [], generation: state.generation + 1, clearedAt: Math.max(now(), (state.clearedAt ?? -1) + 1) };
-          }, true);
+          await repository.update(owner, { kind: "clear", generation, clearedAt: now() });
         } catch (error) {
           // A prior clear can have committed before bounded physical deletion
           // failed. Retrying still finishes that deletion before returning 409.
@@ -112,24 +120,43 @@ export function createFirestoreHistoryRepository(db: Firestore): HistoryReposito
       }
       return result.state;
     },
-    async update(documentId, mutate, metadataOnly = false) {
+    async update(documentId, change) {
       const ref = db.collection(COLLECTION).doc(documentId);
+      // Debate IDs are immutable. Keep deletion markers across history generations
+      // so old caches cannot restore these records even after a full clear.
+      const tombstones = ref.collection("deletedDebates");
+      const tombstone = (id: string) => tombstones.doc(createHash("sha256").update(id).digest("hex"));
       return db.runTransaction(async transaction => {
         const metadata = readMetadata((await transaction.get(ref)).data());
+        if (metadata.generation !== change.generation) throw new HistoryConflictError();
         const generationRef = ref.collection("generations").doc(String(metadata.generation));
-        const records = metadataOnly ? [] : (await transaction.get(generationRef.collection("debates").orderBy("createdAt", "desc").limit(HISTORY_LIMIT))).docs;
-        const previous = { generation: metadata.generation, clearedAt: metadata.clearedAt, history: records.map(doc => parseHistoryDebate(doc.data())) };
-        const next = sanitizeState(mutate(previous));
-        const existingIds = new Set(previous.history.map(debate => debate.id));
-        if (!metadataOnly) {
-          for (const debate of next.history) {
-            if (!existingIds.has(debate.id)) transaction.create(generationRef.collection("debates").doc(debate.id), debate);
+        const debates = generationRef.collection("debates");
+        let next = metadata;
+        let deletedIds: string[] = [];
+        if (change.kind === "append") {
+          const existing = (await transaction.get(debates.orderBy("createdAt", "desc").limit(HISTORY_LIMIT))).docs.map(doc => parseHistoryDebate(doc.data()));
+          const incomingIds = [...new Set(change.history.map(debate => debate.id))];
+          if (incomingIds.length) {
+            const markers = await transaction.getAll(...incomingIds.map(tombstone));
+            deletedIds = incomingIds.filter((_, index) => markers[index].exists);
           }
-          if (next.history.length) transaction.set(generationRef, { version: 1 });
+          const blocked = new Set(deletedIds);
+          const existingIds = new Set(existing.map(debate => debate.id));
+          const history = mergeHistory(existing, change.history.filter(debate => !blocked.has(debate.id)), metadata.clearedAt);
+          for (const debate of history) {
+            if (!existingIds.has(debate.id)) transaction.create(debates.doc(debate.id), debate);
+          }
+          if (history.length) transaction.set(generationRef, { version: 1 });
+        } else if (change.kind === "remove") {
+          transaction.set(tombstone(change.id), { version: 1 });
+          transaction.delete(debates.doc(change.id));
+        } else {
+          if (metadata.generation >= Number.MAX_SAFE_INTEGER - 1) throw new HistoryStoreError();
+          next = { ...metadata, generation: metadata.generation + 1, clearedAt: Math.max(change.clearedAt, (metadata.clearedAt ?? -1) + 1), cleanupPending: true };
         }
-        // Touching one metadata document serializes uploads from separate devices.
-        transaction.set(ref, { version: 1, generation: next.generation, clearedAt: next.clearedAt, revision: metadata.revision + 1, cleanupPending: metadataOnly || metadata.cleanupPending } satisfies Metadata);
-        return next;
+        // Touching one metadata document serializes mutations from separate devices.
+        transaction.set(ref, { ...next, revision: metadata.revision + 1 } satisfies Metadata);
+        return deletedIds;
       });
     },
     async cleanup(documentId) {
@@ -183,4 +210,10 @@ export async function clearHistory(userId: string, input: unknown): Promise<Hist
   const store = configuredStore();
   if (!store) throw new HistoryStoreError();
   return store.clear(userId, input);
+}
+
+export async function removeHistoryDebate(userId: string, input: unknown): Promise<HistorySnapshot> {
+  const store = configuredStore();
+  if (!store) throw new HistoryStoreError();
+  return store.remove(userId, input);
 }

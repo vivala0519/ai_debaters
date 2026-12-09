@@ -2,6 +2,7 @@
   "indexes": [],
   "fieldOverrides": [
     { "collectionGroup": "debates", "fieldPath": "messages", "indexes": [] },
+    { "collectionGroup": "debates", "fieldPath": "research", "indexes": [] },
     { "collectionGroup": "debates", "fieldPath": "position", "indexes": [] },
     { "collectionGroup": "debates", "fieldPath": "topic", "indexes": [] },
     { "collectionGroup": "prismApiKeys", "fieldPath": "ciphertext", "indexes": [] }

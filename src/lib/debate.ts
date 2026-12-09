@@ -32,10 +32,25 @@ export interface DebateMessage {
   error?: string;
 }
 
+export interface ResearchSource {
+  url: string;
+  title: string;
+}
+
+export interface ProductResearch {
+  providerId: ProviderId;
+  status: "complete" | "error";
+  content: string;
+  sources: ResearchSource[];
+  error?: string;
+  searchEntryPoint?: string;
+}
+
 export interface DebateRequest {
   topic: string;
   position: string;
   mode: DebateMode;
+  research?: boolean;
   credentials?: Partial<Record<ProviderId, string>>;
   models?: Partial<Record<ProviderId, string>>;
   gptAuthMode?: "api-key" | "chatgpt";
@@ -45,6 +60,8 @@ export interface DebateRequest {
 
 export type DebateEvent =
   | { type: "start"; debateId: string; mode: DebateMode; providers: Provider[] }
+  | { type: "research-start" }
+  | { type: "research-result"; finding: ProductResearch }
   | { type: "round-start"; round: DebateRound }
   | { type: "message"; message: DebateMessage }
   | { type: "round-complete"; round: DebateRound }

@@ -4,9 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { useSiteUser } from "@/components/site-user-provider";
 import { historyStorageKey, readHistory, readHistoryMetadata, writeHistory } from "./client-store";
 import { createHistorySync, type HistorySync, type HistorySyncState } from "./history-sync";
-import type { SavedDebate } from "./history";
+import { HISTORY_RESEARCH_HEADER, type SavedDebate } from "./history";
 
-const empty: HistorySyncState = { history: [], enabled: null, syncing: false, clearing: false, error: null };
+const empty: HistorySyncState = { history: [], enabled: null, syncing: false, clearing: false, deletingId: null, error: null };
 
 export function useDebateHistory(active = true) {
   const user = useSiteUser();
@@ -23,7 +23,12 @@ export function useDebateHistory(active = true) {
         if (historyStorageKey() !== storageKey) throw new Error("Google 계정이 변경되었습니다.");
         writeHistory(history, metadata);
       },
-      request: init => fetch("/api/history", { ...init, headers: { ...init?.headers, "X-Prism-History-Owner": user.id }, credentials: "same-origin", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]) }),
+      request: init => {
+        const headers = new Headers(init?.headers);
+        headers.set("X-Prism-History-Owner", user.id);
+        headers.set(HISTORY_RESEARCH_HEADER, "1");
+        return fetch("/api/history", { ...init, headers, credentials: "same-origin", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]) });
+      },
     });
     sync.current = instance;
     const unsubscribe = instance.subscribe(setState);
@@ -51,6 +56,7 @@ export function useDebateHistory(active = true) {
     ...state,
     refresh: () => sync.current?.refresh() ?? Promise.resolve(),
     save: (debate: SavedDebate) => sync.current?.save(debate) ?? Promise.reject(new Error("기록 저장을 준비하는 중입니다.")),
+    remove: (id: string) => sync.current?.remove(id) ?? Promise.reject(new Error("기록 저장을 준비하는 중입니다.")),
     clear: () => sync.current?.clear() ?? Promise.reject(new Error("기록 저장을 준비하는 중입니다.")),
   };
 }

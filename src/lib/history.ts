@@ -1,4 +1,5 @@
-import type { DebateMessage, DebateMode } from "./debate";
+import type { DebateMessage, DebateMode, ProductResearch, ProviderId } from "./debate";
+import { MAX_RESEARCH_CONTENT_LENGTH, MAX_RESEARCH_SOURCES, MAX_RESEARCH_TITLE_LENGTH, safeResearchSource } from "./research";
 
 export type SavedDebate = {
   id: string;
@@ -7,6 +8,7 @@ export type SavedDebate = {
   mode: DebateMode;
   createdAt: string;
   messages: DebateMessage[];
+  research?: ProductResearch[];
   status: "complete" | "stopped" | "error";
 };
 
@@ -15,8 +17,11 @@ export type HistorySnapshot = {
   history: SavedDebate[];
   generation: number;
   clearedAt: number | null;
+  researchSupported?: true;
+  deletedIds?: string[];
 };
 
+export const HISTORY_RESEARCH_HEADER = "X-Prism-History-Research";
 export const HISTORY_LIMIT = 30;
 export const HISTORY_REQUEST_BYTES = 4 * 1024 * 1024;
 export const HISTORY_DOCUMENT_BYTES = 800_000;
@@ -46,8 +51,46 @@ function identifier(value: unknown): string {
   return value;
 }
 
+function parseSavedFinding(value: unknown): ProductResearch {
+  allowed(value, ["providerId", "status", "content", "sources", "error"]);
+  // Google Search grounded findings and suggestions are only displayed live.
+  if (value.providerId !== "gpt" && value.providerId !== "claude") throw new HistoryInputError();
+  if (value.status !== "complete" && value.status !== "error") throw new HistoryInputError();
+  if (!Array.isArray(value.sources) || value.sources.length > MAX_RESEARCH_SOURCES) throw new HistoryInputError();
+  const content = text(value.content, MAX_RESEARCH_CONTENT_LENGTH, value.status === "complete");
+  if (value.status === "error") {
+    if (content || value.sources.length) throw new HistoryInputError();
+    return { providerId: value.providerId, status: "error", content, sources: [], error: text(value.error, 1000, true) };
+  }
+  if (value.error !== undefined || !value.sources.length) throw new HistoryInputError();
+  const urls = new Set<string>();
+  const sources = value.sources.map(raw => {
+    allowed(raw, ["url", "title"]);
+    const source = safeResearchSource(text(raw.title, MAX_RESEARCH_TITLE_LENGTH, true), raw.url);
+    if (!source || urls.has(source.url)) throw new HistoryInputError();
+    urls.add(source.url);
+    return source;
+  });
+  return { providerId: value.providerId, status: "complete", content, sources };
+}
+
+/** Keep a debate's cache and export usable even if one optional finding is malformed. */
+export function validSavedResearch(value: unknown): ProductResearch[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const findings = new Map<ProviderId, ProductResearch>();
+  for (const item of value.slice(0, 3)) {
+    try {
+      const finding = parseSavedFinding(item);
+      if (!findings.has(finding.providerId)) findings.set(finding.providerId, finding);
+    } catch (error) {
+      if (!(error instanceof HistoryInputError)) throw error;
+    }
+  }
+  return findings.size ? [...findings.values()] : undefined;
+}
+
 export function parseHistoryDebate(value: unknown, now = Date.now()): SavedDebate {
-  allowed(value, ["id", "topic", "position", "mode", "createdAt", "messages", "status"]);
+  allowed(value, ["id", "topic", "position", "mode", "createdAt", "messages", "status", "research"]);
   if (value.mode !== "demo" && value.mode !== "live") throw new HistoryInputError();
   if (value.status !== "complete" && value.status !== "stopped" && value.status !== "error") throw new HistoryInputError();
   const createdAt = text(value.createdAt, 40, true);
@@ -68,9 +111,16 @@ export function parseHistoryDebate(value: unknown, now = Date.now()): SavedDebat
       ...(raw.error !== undefined ? { error: text(raw.error, 1000) } : {}),
     } satisfies DebateMessage;
   });
+  let research: ProductResearch[] | undefined;
+  if (value.research !== undefined) {
+    if (value.mode !== "live" || !Array.isArray(value.research) || value.research.length > 2) throw new HistoryInputError();
+    research = value.research.map(parseSavedFinding);
+    if (new Set(research.map(finding => finding.providerId)).size !== research.length) throw new HistoryInputError();
+  }
   const debate: SavedDebate = {
     id: identifier(value.id), topic: text(value.topic, 180, true), position: text(value.position, 4000),
     mode: value.mode, createdAt: new Date(timestamp).toISOString(), messages, status: value.status,
+    ...(research?.length ? { research } : {}),
   };
   if (new TextEncoder().encode(JSON.stringify(debate)).byteLength > HISTORY_DOCUMENT_BYTES) throw new HistoryInputError("한 토론의 기록이 너무 큽니다.", 413);
   return debate;
@@ -90,6 +140,12 @@ export function parseHistoryUpload(value: unknown, now = Date.now()): { history:
 export function parseHistoryClear(value: unknown): number {
   allowed(value, ["generation"]);
   return parseHistoryGeneration(value.generation);
+}
+
+export function parseHistoryDelete(value: unknown): { generation: number; id?: string } {
+  allowed(value, ["generation", "id"]);
+  const generation = parseHistoryGeneration(value.generation);
+  return value.id === undefined ? { generation } : { generation, id: identifier(value.id) };
 }
 
 // Existing IDs are immutable. Retrying an upload cannot replace server content.

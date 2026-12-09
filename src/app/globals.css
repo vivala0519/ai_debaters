@@ -336,3 +336,24 @@
 .history-sync-status.is-error{color:#b33f4b}
 .clear-history:disabled{opacity:.5;cursor:not-allowed}
 @media(max-width:640px){.history-sync-status{align-items:flex-start;font-size:12px;gap:8px}.history-sync-status .text-button{font-size:12px}}
+
+.history-row, .recent-row { display: flex; align-items: center; }
+.history-row { border-top: 1px solid var(--border); padding-right: 4px; }
+.history-row .history-entry { border-top: 0; }
+.history-row .history-entry, .recent-row .recent-item { flex: 1; min-width: 0; }
+.history-row .history-entry > svg { flex-shrink: 0; }
+.history-delete { flex: none; width: 36px; height: 36px; }
+.history-delete:not(:disabled):hover { color: var(--danger); background: var(--danger-soft); }
+.history-delete:disabled { cursor: wait; }
+.history-delete:focus-visible { outline-offset: -2px; }
+
+@media (hover: hover) and (pointer: fine) {
+  .history-delete { opacity: 0; pointer-events: none; }
+  .history-row:hover > .history-delete, .recent-row:hover > .history-delete,
+  .history-row:focus-within > .history-delete, .recent-row:focus-within > .history-delete,
+  .history-delete[aria-busy="true"] { opacity: 1; pointer-events: auto; }
+}
+
+@media (any-pointer: coarse) {
+  .history-delete { width: 44px; height: 44px; opacity: 1; pointer-events: auto; }
+}

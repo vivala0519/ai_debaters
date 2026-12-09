@@ -381,7 +381,7 @@ export default function SettingsPage() {
           <div className={`settings-status ${status?.error ? "is-error" : ""}`} role="status" aria-live="polite">{status && <>{status.error ? <LockKeyhole size={15} /> : <Check size={15} />}{status.text}</>}</div>
           </fieldset>
         </form>
-        <p className="settings-footnote">API 키 연결은 각 서비스의 API 요금이 적용됩니다. ChatGPT 플랜 연결은 로컬 실행에서 사용할 수 있습니다. Antigravity CLI의 외부 앱 연동은 소비자 플랜에서 지원되지 않습니다. <Link href="/">키 없이 데모 체험하기<ArrowUpRight size={12} /></Link></p>
+        <p className="settings-footnote">API 키 연결에는 각 서비스의 API 요금이 적용됩니다. 로컬에서 ChatGPT 플랜과 Antigravity CLI를 연결해 제품 정보를 검색할 수 있습니다. <Link href="/">키 없이 데모 체험하기<ArrowUpRight size={12} /></Link></p>
       </div>
     </main>
   </div>;

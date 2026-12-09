@@ -14,6 +14,9 @@ type JsonRecord = Record<string, unknown>;
 const record = (value: unknown): JsonRecord => typeof value === "object" && value !== null && !Array.isArray(value) ? value as JsonRecord : {};
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 
+const GPT_LOW_EFFORT_MODELS = ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"];
+const GEMINI_LOW_THINKING_MODELS = ["gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen"];
+
 export function extractProviderText(provider: ProviderId, data: unknown): string {
   const response = record(data);
   let text = "";
@@ -74,17 +77,31 @@ export async function callProvider(options: {
   if (providerId === "gpt") {
     url = "https://api.openai.com/v1/responses";
     headers = { Authorization: `Bearer ${apiKey}` };
+    // Leave room for the short text answer within the existing combined token budget.
     body = options.authMode === "chatgpt"
       ? { model, instructions: system, input: [{ role: "user", content: prompt }], store: false, stream: true }
-      : { model, instructions: system, input: prompt, max_output_tokens: 4096, store: false };
+      : {
+          model, instructions: system, input: prompt, max_output_tokens: 4096, store: false,
+          ...(GPT_LOW_EFFORT_MODELS.includes(model) ? { reasoning: { effort: "low" } } : {}),
+        };
   } else if (providerId === "claude") {
     url = "https://api.anthropic.com/v1/messages";
     headers = { "x-api-key": apiKey, "anthropic-version": "2023-06-01" };
-    body = { model, system, messages: [{ role: "user", content: prompt }], max_tokens: 4096 };
+    body = {
+      model, system, messages: [{ role: "user", content: prompt }], max_tokens: 4096,
+      ...(model === "claude-fable-5-2" ? { output_config: { effort: "low" } } : {}),
+    };
   } else {
     url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
     headers = { "x-goog-api-key": apiKey };
-    body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 4096 } };
+    body = {
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: {
+        maxOutputTokens: 4096,
+        ...(GEMINI_LOW_THINKING_MODELS.includes(model) ? { thinkingConfig: { thinkingLevel: "low" } } : {}),
+      },
+    };
   }
   try {
     combined.throwIfAborted();

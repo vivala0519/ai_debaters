@@ -1,7 +1,7 @@
 import type { DebateEvent } from "@/lib/debate";
 import { runDebate } from "@/lib/server/debate-engine";
 import { getConfiguration, InputError, readRequestJson, resolveSettings, validateDebateRequest } from "@/lib/server/input";
-import { getPlanAccessToken, getPlanStatus } from "@/lib/server/chatgpt-auth";
+import { getPlanAccessToken, getPlanStatus, requireSameOrigin } from "@/lib/server/chatgpt-auth";
 import { getRequestOrigin } from "@/lib/server/request-origin";
 import { getLocalGeminiStatus, requireLocalCliRequest } from "@/lib/server/antigravity";
 import { requestSiteUser } from "@/lib/server/site-auth";
@@ -46,13 +46,15 @@ export async function POST(request: Request) {
       throw new InputError("이 사이트에서 토론을 시작해 주세요.", 403);
     }
     const input = validateDebateRequest(await readRequestJson(request));
+    const usePlan = input.mode === "live" && input.gptAuthMode === "chatgpt";
+    const useLocal = input.mode === "live" && input.geminiAuthMode === "antigravity";
+    if (input.research && usePlan) requireSameOrigin(request);
+    if (useLocal) requireLocalCliRequest(request);
     // The verified account's vault is authoritative. A deleted key must never fall
     // back to another account's browser cache or a shared environment credential.
     const savedKeys = input.mode === "live" ? await readSavedApiKeys(user.id) : null;
     if (savedKeys !== null) input.credentials = savedKeys;
-    const planToken = input.mode === "live" && input.gptAuthMode === "chatgpt" ? await getPlanAccessToken(request, input.gptAccountId) : undefined;
-    const useLocal = input.mode === "live" && input.geminiAuthMode === "antigravity";
-    if (useLocal) requireLocalCliRequest(request);
+    const planToken = usePlan ? await getPlanAccessToken(request, input.gptAccountId) : undefined;
     // Resolve/validate all three credentials before opening a successful stream.
     const settings = resolveSettings(input, planToken, useLocal, savedKeys === null);
     const encoder = new TextEncoder();

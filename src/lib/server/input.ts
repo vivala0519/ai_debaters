@@ -48,10 +48,13 @@ export function validateDebateRequest(value: unknown): DebateRequest {
   if (value.gptAuthMode !== undefined && value.gptAuthMode !== "api-key" && value.gptAuthMode !== "chatgpt") throw new InputError("GPT 연결 방식을 확인해주세요.");
   if (value.geminiAuthMode !== undefined && value.geminiAuthMode !== "api-key" && value.geminiAuthMode !== "antigravity") throw new InputError("Gemini 연결 방식을 확인해주세요.");
   if (value.gptAccountId !== undefined && (typeof value.gptAccountId !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(value.gptAccountId))) throw new InputError("ChatGPT 계정 선택을 확인해주세요.");
+  if (value.research !== undefined && typeof value.research !== "boolean") throw new InputError("제품 정보 웹 검색 설정을 확인해주세요.");
+  if (value.research && value.mode !== "live") throw new InputError("제품 정보 웹 검색은 실제 AI 토론에서 사용할 수 있어요.", 422);
   return {
     topic: textField(value.topic, "토론 주제", 180),
     position: textField(value.position, "나의 입론", 4000, true),
     mode: value.mode,
+    ...(value.research === true ? { research: true } : {}),
     credentials: overrides(value.credentials, "credentials"),
     models: overrides(value.models, "models"),
     ...(value.gptAuthMode !== undefined ? { gptAuthMode: value.gptAuthMode } : {}),

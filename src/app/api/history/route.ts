@@ -1,14 +1,18 @@
-import { HISTORY_REQUEST_BYTES, HistoryInputError, parseHistoryClear, parseHistoryUpload } from "@/lib/history";
-import { appendHistory, clearHistory, getHistory, HistoryConflictError } from "@/lib/server/history-store";
+import { HISTORY_RESEARCH_HEADER, HISTORY_REQUEST_BYTES, HistoryInputError, parseHistoryDelete, parseHistoryUpload, type HistorySnapshot } from "@/lib/history";
+import { appendHistory, clearHistory, getHistory, HistoryConflictError, removeHistoryDebate } from "@/lib/server/history-store";
 import { requestSiteUser, siteOrigin } from "@/lib/server/site-auth";
 import { HistoryRelayError, relayHistoryRequest } from "@/lib/server/history-relay";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const headers = { "Cache-Control": "private, no-store", Vary: "Cookie", "X-Content-Type-Options": "nosniff" };
+const headers = { "Cache-Control": "private, no-store", Vary: `Cookie, ${HISTORY_RESEARCH_HEADER}`, "X-Content-Type-Options": "nosniff" };
 
-function historyResponse(value: unknown) {
+function historyResponse(snapshot: HistorySnapshot, request: Request) {
+  const supportsResearch = request.headers.get(HISTORY_RESEARCH_HEADER) === "1";
+  const value: HistorySnapshot = supportsResearch
+    ? { ...snapshot, ...(snapshot.enabled ? { researchSupported: true } : {}) }
+    : { ...snapshot, history: snapshot.history.map(({ research: _research, ...debate }) => debate) };
   // Long debates can exceed Vercel's buffered response size limit in aggregate.
   const bytes = new TextEncoder().encode(JSON.stringify(value));
   let offset = 0;
@@ -60,23 +64,28 @@ export async function GET(request: Request) {
   const user = await requestSiteUser(request);
   if (!user) return unauthenticated();
   if (request.headers.get("x-prism-history-owner") !== user.id) return accountChanged();
-  try { return await relayHistoryRequest(request, user.id) ?? historyResponse(await getHistory(user.id)); }
+  try { return await relayHistoryRequest(request, user.id) ?? historyResponse(await getHistory(user.id), request); }
   catch (error) { return failure(error); }
 }
 
-async function mutate(request: Request, clear: boolean) {
+async function mutate(request: Request) {
   const user = await requestSiteUser(request);
   if (!user) return unauthenticated();
   if (request.headers.get("x-prism-history-owner") !== user.id) return accountChanged();
   try {
     if (request.headers.get("origin") !== siteOrigin(request)) return Response.json({ error: "이 사이트에서 토론 기록을 변경해주세요." }, { status: 403, headers });
     const raw = await readJson(request);
-    const input = clear ? { generation: parseHistoryClear(raw) } : parseHistoryUpload(raw);
-    const relayed = await relayHistoryRequest(request, user.id, input);
-    if (relayed) return relayed;
-    return historyResponse(await (clear ? clearHistory(user.id, input) : appendHistory(user.id, input)));
+    if (request.method === "DELETE") {
+      const input = parseHistoryDelete(raw);
+      const relayed = await relayHistoryRequest(request, user.id, input);
+      if (relayed) return relayed;
+      const updated = input.id === undefined ? await clearHistory(user.id, input) : await removeHistoryDebate(user.id, input);
+      return historyResponse(updated, request);
+    }
+    const input = parseHistoryUpload(raw);
+    return await relayHistoryRequest(request, user.id, input) ?? historyResponse(await appendHistory(user.id, input), request);
   } catch (error) { return failure(error); }
 }
 
-export const POST = (request: Request) => mutate(request, false);
-export const DELETE = (request: Request) => mutate(request, true);
+export const POST = mutate;
+export const DELETE = mutate;

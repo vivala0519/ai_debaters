@@ -2,15 +2,26 @@
 
 import Link from "next/link";
 import { useEffect, useRef } from "react";
-import { ArrowUpRight, Check, ChevronDown, CircleHelp, History, MessageSquare, Plus, Settings2, X } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, CircleHelp, History, LoaderCircle, MessageSquare, Plus, Settings2, Trash2, X } from "lucide-react";
 import { BrandMark, ProviderMark } from "./brand";
 import type { SavedDebate } from "@/lib/client-store";
 import { useDebateHistory } from "@/lib/use-debate-history";
 import { UserMenu } from "./user-menu";
 
-type Props = { current?: "studio" | "settings"; history?: SavedDebate[]; onNew?: () => void; onHistory?: () => void; onSelect?: (debate: SavedDebate) => void; open?: boolean; onClose?: () => void };
+type Props = {
+  current?: "studio" | "settings";
+  history?: SavedDebate[];
+  onNew?: () => void;
+  onHistory?: () => void;
+  onSelect?: (debate: SavedDebate) => void;
+  onDelete?: (debate: SavedDebate) => void;
+  deletingId?: string | null;
+  deleteDisabled?: boolean;
+  open?: boolean;
+  onClose?: () => void;
+};
 
-export function Sidebar({ current = "studio", history: suppliedHistory, onNew, onHistory, onSelect, open, onClose }: Props) {
+export function Sidebar({ current = "studio", history: suppliedHistory, onNew, onHistory, onSelect, onDelete, deletingId, deleteDisabled, open, onClose }: Props) {
   const syncedHistory = useDebateHistory(suppliedHistory === undefined);
   const drawerRef = useRef<HTMLElement>(null);
   const closeRef = useRef(onClose);
@@ -62,7 +73,15 @@ export function Sidebar({ current = "studio", history: suppliedHistory, onNew, o
     </nav>
     <div className="sidebar-line"/>
     <div className="recent-label"><p className="nav-caption">최근 토론</p><span>{history.length > 0 ? history.length.toString().padStart(2, "0") : ""}</span></div>
-    <div className="recent-list">{history.length ? history.slice(0, 5).map(debate => <button key={debate.id} className="recent-item" title={debate.topic} onClick={() => onSelect ? onSelect(debate) : window.location.assign(`/?debate=${encodeURIComponent(debate.id)}`)}><span className={`recent-dot ${debate.mode === "live" ? "live" : ""}`}/><span>{debate.topic}</span></button>) : <div className="recent-empty"><MessageSquare size={18}/><span>첫 번째 생각을 남겨보세요.<br/>토론이 여기에 기록됩니다.</span></div>}</div>
+    <div className="recent-list">{history.length ? history.slice(0, 5).map(debate => <div className="recent-row" key={debate.id}>
+      <button type="button" className="recent-item" title={debate.topic} onClick={() => onSelect ? onSelect(debate) : window.location.assign(`/?debate=${encodeURIComponent(debate.id)}`)}>
+        <span className={`recent-dot ${debate.mode === "live" ? "live" : ""}`}/><span>{debate.topic}</span>
+      </button>
+      {onDelete && <button type="button" className="icon-button history-delete" title="기록 삭제" aria-label={`${debate.topic} 기록 삭제`}
+        disabled={deleteDisabled} aria-busy={deletingId === debate.id || undefined} onClick={() => onDelete(debate)}>
+        {deletingId === debate.id ? <LoaderCircle size={15} className="spin"/> : <Trash2 size={15}/>}
+      </button>}
+    </div>) : <div className="recent-empty"><MessageSquare size={18}/><span>첫 번째 생각을 남겨보세요.<br/>토론이 여기에 기록됩니다.</span></div>}</div>
     <UserMenu/>
   </aside></>;
 }

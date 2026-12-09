@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef } from "react";
 import Link from "next/link";
-import { AlertCircle, ArrowRight, Check, LoaderCircle, Settings2, X } from "lucide-react";
+import { AlertCircle, ArrowRight, Check, LoaderCircle, Search, Settings2, X } from "lucide-react";
 import { ProviderMark } from "@/components/brand";
 import type { DebateMode, ProviderId } from "@/lib/debate";
 import "./debate-start-dialog.css";
@@ -21,13 +21,15 @@ interface DebateStartDialogProps {
   error: string;
   mode: DebateMode;
   topic: string;
+  research: boolean;
+  geminiPlan: boolean;
   participants: readonly DebateStartParticipant[];
   onClose: () => void;
   onConfirm: () => void;
   onRetry: () => void;
 }
 
-export function DebateStartDialog({ open, loading, error, mode, topic, participants, onClose, onConfirm, onRetry }: DebateStartDialogProps) {
+export function DebateStartDialog({ open, loading, error, mode, topic, research, geminiPlan, participants, onClose, onConfirm, onRetry }: DebateStartDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const backdropPointerRef = useRef(false);
@@ -107,12 +109,13 @@ export function DebateStartDialog({ open, loading, error, mode, topic, participa
       {loading && <p className="debate-start-status" role="status">최신 연결 설정을 확인하고 있습니다.</p>}
       {error && <div className="debate-start-error" role="alert"><p><AlertCircle size={16} aria-hidden="true"/>{error}</p><button type="button" onClick={onRetry} disabled={loading}>다시 확인</button></div>}
       {!loading && !error && !canConfirm && <p className="debate-start-status">설정이 필요한 AI를 연결한 뒤 다시 확인해주세요.</p>}
+      {research && !loading && !error && <p className="debate-start-research"><Search size={16} aria-hidden="true"/><span>세 AI가 표시된 연결 방식으로 각각 검색합니다. 검색에는 각 플랜의 사용량이나 API 요금이 적용됩니다.{!geminiPlan && " Gemini API 검색은 결제가 설정된 프로젝트에서 사용할 수 있습니다."}</span></p>}
       <p className="debate-start-note">{mode === "demo" ? "데모 모드에서는 예시 응답을 사용하며 API나 플랜 사용량이 차감되지 않습니다." : "API 연결은 각 제공자의 API 사용량으로 처리됩니다. 플랜 연결 여부와 사용할 모델을 확인해주세요."}</p>
       <Link href="/settings" onClick={onClose} className="debate-start-settings"><Settings2 size={15} aria-hidden="true"/>연결 및 모델 설정 변경<ArrowRight size={14} aria-hidden="true"/></Link>
     </div>
     <footer className="debate-start-footer">
       <button ref={cancelRef} type="button" className="debate-start-cancel" onClick={onClose} autoFocus>취소</button>
-      <button type="button" className="debate-start-confirm" onClick={() => { if (canConfirm) onConfirm(); }} disabled={!canConfirm}>확인하고 토론 시작<ArrowRight size={17} aria-hidden="true"/></button>
+      <button type="button" className="debate-start-confirm" onClick={() => { if (canConfirm) onConfirm(); }} disabled={!canConfirm}>{research ? "검색하고 토론 시작" : "확인하고 토론 시작"}<ArrowRight size={17} aria-hidden="true"/></button>
     </footer>
   </dialog>;
 }
