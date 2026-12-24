@@ -1,12 +1,14 @@
 import { PROVIDERS, type DebateConfiguration, type DebateMode, type DebateRequest, type ProviderId } from "./debate";
 import type { ApiKeyStatus } from "./api-keys";
 import type { ApiSettings } from "./client-store";
+import { isClaudeEffort, type ClaudeEffort } from "./claude-effort";
 
 export interface DebateStartParticipant {
   id: ProviderId;
   name: string;
   connection: string;
   model: string;
+  claudeEffort?: ClaudeEffort;
   ready: boolean;
 }
 
@@ -51,6 +53,9 @@ export function prepareDebateStart(
       || configuration.providers.find(item => item.id === provider.id)?.model.trim()
       || provider.model;
     models[provider.id] = model;
+    if (provider.id === "claude" && isClaudeEffort(model, settings?.claudeEffort)) {
+      request.claudeEffort = settings.claudeEffort;
+    }
     if (!configuration.apiKeys.enabled && !usePlan && !useLocal && key) credentials[provider.id] = key;
     const apiReady = configuration.apiKeys.enabled
       ? configuration.apiKeys.configuredProviders.includes(provider.id)
@@ -60,6 +65,7 @@ export function prepareDebateStart(
       name: provider.name,
       connection: usePlan ? "ChatGPT 플랜" : useLocal ? "Google 플랜 · 로컬 CLI" : "API 키",
       model,
+      ...(provider.id === "claude" && request.claudeEffort ? { claudeEffort: request.claudeEffort } : {}),
       ready: usePlan ? configuration.chatgptConnected === true : useLocal ? configuration.geminiLocalReady === true : apiReady,
     };
   });

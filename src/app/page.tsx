@@ -6,7 +6,8 @@ import ReactMarkdown from "react-markdown";
 import { ArrowDownToLine, ArrowRight, ArrowUpRight, Check, CheckCheck, ChevronRight, CircleHelp, Copy, FlaskConical, History, Layers3, Lightbulb, LoaderCircle, Menu, MessageSquare, MessageSquareText, RotateCcw, Settings2, Shuffle, Sparkles, Square, Trash2, X } from "lucide-react";
 import { Sidebar } from "@/components/sidebar";
 import { PrismSymbol, ProviderMark } from "@/components/brand";
-import { PROVIDERS, type DebateEvent, type DebateMessage, type DebateMode, type DebateRound, type ProductResearch, type ProviderId } from "@/lib/debate";
+import { MAX_TOPIC_LENGTH, PROVIDERS, type DebateEvent, type DebateMessage, type DebateMode, type DebateRound, type ProductResearch, type ProviderId, type ResearchItem } from "@/lib/debate";
+import { summarizeResearchItems } from "@/lib/research";
 import { debateMarkdown, readSettings, type SavedDebate } from "@/lib/client-store";
 import { notifyDebateComplete } from "@/lib/pwa";
 import { useDebateHistory } from "@/lib/use-debate-history";
@@ -53,6 +54,7 @@ export default function StudioPage() {
   const [researchEnabled, setResearchEnabled] = useState(false);
   const [researching, setResearching] = useState(false);
   const [researchFindings, setResearchFindings] = useState<ProductResearch[]>([]);
+  const [researchProgress, setResearchProgress] = useState<Partial<Record<ProviderId, ResearchItem[]>>>({});
   const [mobileMenu, setMobileMenu] = useState(false);
   const historySync = useDebateHistory();
   const history = historySync.history;
@@ -91,7 +93,7 @@ export default function StudioPage() {
     let disposed = false;
     let pending: AbortController | null = null;
     const scope = {}; connectionScopeRef.current = scope;
-    setRunning(false); setResearching(false); setResearchFindings([]); setLiveReady(false); setAvailableProviders([]);
+    setRunning(false); setResearching(false); setResearchFindings([]); setResearchProgress({}); setLiveReady(false); setAvailableProviders([]);
     startReviewRef.current = null; setStartReview(null);
     async function refresh() {
       if (disposed || pending || document.visibilityState === "hidden") return;
@@ -168,13 +170,13 @@ export default function StudioPage() {
   function newDebate() {
     if (running) return notify("진행 중인 토론을 먼저 중지해주세요.");
     setTopic(""); setPosition(""); setMode("live"); setMessages([]); setResult(null); setError(""); setCompletedRounds([]); setActiveRound(1); setCurrentRound(1); setMobileMenu(false);
-    setResearchEnabled(false); setResearching(false); setResearchFindings([]);
+    setResearchEnabled(false); setResearching(false); setResearchFindings([]); setResearchProgress({});
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
   function selectDebate(debate: SavedDebate) {
     if (running) return notify("진행 중인 토론을 먼저 중지해주세요.");
     setTopic(debate.topic); setPosition(debate.position); setMode(debate.mode); setMessages(debate.messages); setResult(debate); setError("");
-    setResearchEnabled(!!debate.research?.length); setResearching(false); setResearchFindings(debate.research ?? []);
+    setResearchEnabled(!!debate.research?.length); setResearching(false); setResearchFindings(debate.research ?? []); setResearchProgress({});
     const rounds = ROUND_INFO.filter(r => PROVIDERS.every(p => debate.messages.some(m => m.round === r.id && m.providerId === p.id))).map(r => r.id);
     setCompletedRounds(rounds); const last = (Math.max(1, ...debate.messages.map(m => m.round))) as DebateRound;
     setActiveRound(last); setCurrentRound(last); historyRef.current?.close(); setMobileMenu(false);
@@ -190,7 +192,7 @@ export default function StudioPage() {
       await historySync.remove(debate.id);
       if (activeOwnerRef.current !== owner) return;
       if (displayedResultId.current === debate.id) {
-        setResult(null); setMessages([]); setResearchFindings([]); setCompletedRounds([]);
+        setResult(null); setMessages([]); setResearchFindings([]); setResearchProgress({}); setCompletedRounds([]);
         setActiveRound(1); setCurrentRound(1);
       }
       if (fromDialog && dialog?.open) {
@@ -268,14 +270,15 @@ export default function StudioPage() {
     void loadStartReview({ topic: inputTopic, position: position.trim(), mode, research: mode === "live" && researchEnabled, ownerId, scope, prepared: null, loading: true, error: "" });
   }
 
-  function confirmDebate() {
+  function confirmDebate(targets: string[]) {
     const review = startReviewRef.current;
     if (!review?.prepared?.ready || review.loading || review.error || controllerRef.current) return;
     if (activeOwnerRef.current !== review.ownerId || connectionScopeRef.current !== review.scope) {
       closeStartReview(); setError("로그인 계정이 변경되었습니다. 페이지를 새로고침해주세요."); return;
     }
     closeStartReview();
-    void startDebate(review.prepared.request, review.ownerId, review.scope);
+    const request = review.prepared.request;
+    void startDebate(request.research && targets.length ? { ...request, researchTargets: targets } : request, review.ownerId, review.scope);
   }
 
   async function startDebate(input: DebateRequest, ownerId: string, scope: object) {
@@ -285,16 +288,30 @@ export default function StudioPage() {
     const inputTopic = input.topic; const inputPosition = input.position; const selectedMode = input.mode;
     setTopic(inputTopic); setPosition(inputPosition); setMode(selectedMode);
     setMessages([]); setResult(null); setError(""); setRunning(true); setActiveRound(1); setCurrentRound(1); setCompletedRounds([]);
-    setResearching(input.research === true); setResearchFindings([]);
+    setResearching(input.research === true); setResearchFindings([]); setResearchProgress({});
     const controller = new AbortController(); controllerRef.current = controller;
     let debateId = crypto.randomUUID() as string; const collected: DebateMessage[] = []; let status: SavedDebate["status"] = "error"; let receivedComplete = false;
     const findings = new Map<ProviderId, ProductResearch>();
+    let progress: Partial<Record<ProviderId, ResearchItem[]>> = {};
     const createdAt = new Date().toISOString();
     setTimeout(() => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
     function onEvent(event: DebateEvent) {
       if (!stillCurrent()) return;
       if (event.type === "start") debateId = event.debateId;
-      if (event.type === "research-start") setResearching(true);
+      if (event.type === "research-start") {
+        setResearching(true);
+        if (event.targets?.length) {
+          const items: ResearchItem[] = event.targets.map(target => ({ target, status: "pending" }));
+          progress = { gpt: items, claude: items, gemini: items };
+          setResearchProgress(progress);
+        }
+      }
+      if (event.type === "research-progress") {
+        const { providerId, item } = event;
+        const items = progress[providerId]?.map(previous => previous.target === item.target ? item : previous);
+        progress = { ...progress, [providerId]: items };
+        setResearchProgress(progress);
+      }
       if (event.type === "research-result") {
         findings.set(event.finding.providerId, event.finding);
         setResearchFindings([...findings.values()]);
@@ -321,19 +338,22 @@ export default function StudioPage() {
         if (done) break;
       }
       if (buffer.trim()) onEvent(JSON.parse(buffer));
-      if (!receivedComplete) throw new Error("연결이 일찍 종료되었습니다. 저장할 수 있는 발언과 조사 내용은 기록에 남습니다.");
-      if (status === "error") setError("일부 조사나 발언을 완료하지 못했습니다. 각 카드의 안내를 확인해주세요.");
+      if (!receivedComplete) throw new Error("연결이 일찍 종료되었습니다. 저장할 수 있는 발언과 웹 검색 결과는 기록에 남습니다.");
+      if (status === "error") setError("일부 웹 검색이나 발언을 완료하지 못했습니다. 각 카드의 안내를 확인해주세요.");
     } catch (err) {
       if (!stillCurrent()) return;
-      if (controller.signal.aborted) { status = "stopped"; notify("토론을 중지했습니다. 저장할 수 있는 발언과 조사 내용은 기록에 남습니다."); }
+      if (controller.signal.aborted) { status = "stopped"; notify("토론을 중지했습니다. 저장할 수 있는 발언과 웹 검색 결과는 기록에 남습니다."); }
       else setError(err instanceof Error ? err.message : "토론 중 오류가 발생했습니다.");
     } finally {
       if (controllerRef.current === controller) controllerRef.current = null;
       if (stillCurrent()) {
         setRunning(false); setResearching(false);
         const savedFindings = PROVIDERS.flatMap(provider => {
+          if (provider.id === "gemini") return [];
           const finding = findings.get(provider.id);
-          return finding && provider.id !== "gemini" ? [finding] : [];
+          if (finding) return [finding];
+          const items = progress[provider.id];
+          return items?.some(item => item.status === "verified") ? [summarizeResearchItems(provider.id, items)] : [];
         });
         const debate: SavedDebate = { id: debateId, topic: inputTopic, position: inputPosition, mode: selectedMode, createdAt, messages: collected, status, ...(savedFindings.length ? { research: savedFindings } : {}) };
         setResult(debate);
@@ -352,7 +372,7 @@ export default function StudioPage() {
   function exportDebate() {
     if (!result) return;
     const url = URL.createObjectURL(new Blob([debateMarkdown(result)], { type: "text/markdown;charset=utf-8" }));
-    const a = document.createElement("a"); a.href = url; a.download = `prism-${result.topic.replace(/[<>:"/\\|?*]/g, "").slice(0, 55)}.md`; a.click(); URL.revokeObjectURL(url); notify("Markdown 파일을 내보냈습니다.");
+    const a = document.createElement("a"); a.href = url; a.download = `prism-${result.topic.replace(/[<>:"/\\|?*\r\n]/g, "").slice(0, 55)}.md`; a.click(); URL.revokeObjectURL(url); notify("Markdown 파일을 내보냈습니다.");
   }
   const hasResults = running || !!result;
   const hasExportableResults = messages.length > 0 || !!result?.research?.some(finding => finding.status === "complete");
@@ -368,11 +388,18 @@ export default function StudioPage() {
         <div className="setup-grid">
           <form className="composer-card" onSubmit={e => { e.preventDefault(); reviewDebate(); }}>
             <div className="card-heading"><span className="heading-icon"><MessageSquareText size={18}/></span><span className="input-step">01 / START</span></div>
-            <div className="topic-field"><label htmlFor="topic">토론 주제 <span>*</span></label><input id="topic" placeholder="" value={topic} onChange={e => setTopic(e.target.value)} maxLength={180} disabled={running} required autoComplete="off"/></div>
+            <div className="topic-field">
+              <div className="field-label-row">
+                <label htmlFor="topic">토론 주제 <span>*</span></label>
+                <span id="topic-count">{topic.length.toLocaleString("ko-KR")} / {MAX_TOPIC_LENGTH.toLocaleString("ko-KR")}</span>
+              </div>
+              <textarea id="topic" rows={2} aria-describedby="topic-count" value={topic} onChange={e => setTopic(e.target.value)}
+                maxLength={MAX_TOPIC_LENGTH} disabled={running} required autoComplete="off"/>
+            </div>
             <div className="position-field"><div className="field-label-row"><label htmlFor="position">나의 입론 (선택)</label></div><textarea id="position" placeholder="" value={position} onChange={e => setPosition(e.target.value)} maxLength={4000} disabled={running}/><span className="char-count">{position.length.toLocaleString()} / 4,000</span></div>
             {mode === "live" && <label className="product-research-option">
               <input type="checkbox" checked={researchEnabled} onChange={event => setResearchEnabled(event.target.checked)} disabled={running}/>
-              <span><strong>제품 정보 웹 검색</strong><small>1라운드 전에 각 AI가 현재 연결 방식으로 가격과 사양을 검색합니다.</small></span>
+              <span><strong>웹 검색 사용</strong><small>각 AI가 자료를 찾아 출처를 표시합니다. 시작 전 확인 창에서 검색할 항목을 나눌 수 있습니다.</small></span>
             </label>}
             <div className="composer-footer">{running ? <button className="stop-button" type="button" onClick={() => controllerRef.current?.abort()}><Square size={13}/>토론 중지</button> : <button className="primary-button" type="submit">토론 시작하기<ArrowUpRight size={17}/></button>}</div>
           </form>
@@ -404,7 +431,8 @@ export default function StudioPage() {
                 className="quote-symbol">“</span><strong>{result?.topic ?? topic}</strong><span
                 className="small-badge">{result?.mode === "live" || (running && mode === "live") ? "LIVE AI" : "DEMO"}</span>
             </div>
-            {(researching || researchFindings.length > 0) && <ProductResearchResults findings={researchFindings} researching={researching}/>}
+            {(researching || researchFindings.length > 0 || Object.keys(researchProgress).length > 0) &&
+              <ProductResearchResults findings={researchFindings} researching={researching} progress={researchProgress}/>}
             {!researching && (running || messages.length > 0) && <>
             <div className="round-tabs" role="tablist" aria-label="토론 라운드">{ROUND_INFO.map(round => <button
                 id={`round-tab-${round.id}`} key={round.id} role="tab" aria-selected={activeRound === round.id}

@@ -5,7 +5,7 @@ import { loadModule } from "./load-typescript.mjs";
 const { PROVIDERS } = loadModule("src/lib/debate.ts");
 const { resolveSettings, validateDebateRequest } = loadModule("src/lib/server/input.ts");
 const { safeResearchSource } = loadModule("src/lib/research.ts");
-const input = { topic: "Alpha A와 Beta B 비교", position: "private-position", mode: "live", research: true };
+const input = { topic: "주 4일 근무제가 생산성에 미치는 영향은?", position: "private-position", mode: "live", research: true };
 const settings = { providers: PROVIDERS, credentials: { gpt: "gpt-key", claude: "claude-key", gemini: "gemini-key" } };
 const ids = PROVIDERS.map(({ id }) => id);
 const source = { title: "공식 사양표", url: "https://products.example/specs" };
@@ -53,6 +53,8 @@ test("three independent searches start before round one and use the selected mod
   assert.equal(events.slice(0, firstRound).filter(event => event.type === "research-result").length, 3);
   assert.equal(prompts.length, 9);
   for (const prompt of prompts) {
+    assert.ok(prompt.prompt.includes(input.topic));
+    assert.doesNotMatch(prompt.prompt, /제품 조사|가격의 지역|가격과 사양/);
     for (const id of ids) {
       assert.equal(prompt.prompt.includes(`Only ${id} researched this.`), id === prompt.providerId && id !== "gemini");
     }
@@ -95,11 +97,11 @@ test("research routes verified GPT and Gemini plan connections separately from C
   assert.throws(() => resolveSettings(request, "verified-gpt-plan-token", false, false), { status: 403 });
   const planSettings = resolveSettings(request, "verified-gpt-plan-token", true, false);
   const calls = [];
-  const { events, run } = debateHarness(async ({ signal, topic, ...args }) => {
+  const { events, run, prompts } = debateHarness(async ({ signal, topic, ...args }) => {
     calls.push(args);
     assert.equal(signal.aborted, false);
     assert.equal(topic, request.topic);
-    return { content: "가격 100원 [1]", sources: [source] };
+    return { content: `${args.providerId}의 근로시간 통계 [1]`, sources: [source] };
   }, planSettings);
   await run(request);
   assert.deepEqual(calls, [
@@ -108,6 +110,9 @@ test("research routes verified GPT and Gemini plan connections separately from C
     { providerId: "gemini", model: "gemini-4-carbon", authMode: "antigravity", apiKey: "" },
   ]);
   assert.equal(events.filter(event => event.type === "research-result" && event.finding.status === "complete").length, 3);
+  for (const prompt of prompts) {
+    for (const id of ids) assert.equal(prompt.prompt.includes(`${id}의 근로시간 통계 [1]`), id === prompt.providerId);
+  }
 });
 
 test("structured source links require safe absolute HTTP or HTTPS URLs", () => {
@@ -120,20 +125,26 @@ test("structured source links require safe absolute HTTP or HTTPS URLs", () => {
 
 const { researchProduct } = loadModule("src/lib/server/product-research.ts", { "./providers": { ProviderError } });
 
-test("all product searches wait on the debate cancellation signal without a research deadline", async t => {
+test("every web search researches the topic independently of product comparisons and uses debate cancellation", async t => {
   const controller = new AbortController();
   const pendingSignals = [];
+  const requests = [];
   function awaitCancellation(signal) {
     pendingSignals.push(signal);
     return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
   }
-  t.mock.method(globalThis, "fetch", (_url, init) => awaitCancellation(init.signal));
+  t.mock.method(globalThis, "fetch", (_url, init) => {
+    requests.push(init.body);
+    return awaitCancellation(init.signal);
+  });
   const { researchProduct: research } = loadModule("src/lib/server/product-research.ts", {
     "./providers": { ProviderError },
     "./antigravity": {
       LocalCliError: class extends Error {},
       searchLocalGemini: options => {
         assert.equal(Object.hasOwn(options, "timeoutMs"), false);
+        requests.push(options.system + options.prompt);
+        assert.doesNotMatch(options.system, /일반 텍스트|링크나 출처 번호를 직접/);
         return awaitCancellation(options.signal);
       },
     },
@@ -153,6 +164,12 @@ test("all product searches wait on the debate cancellation signal without a rese
   await Promise.all(checks);
   assert.equal(pendingSignals.length, connections.length);
   assert.ok(pendingSignals.every(signal => signal === controller.signal));
+  assert.equal(requests.length, connections.length);
+  for (const request of requests) {
+    assert.ok(request.includes(input.topic));
+    assert.ok(!request.includes(input.position));
+    assert.doesNotMatch(request, /제품|가격과 사양|제조사|판매처/);
+  }
 });
 
 test("provider-native tools attach real citations to the matching text and preserve Unicode offsets", async t => {

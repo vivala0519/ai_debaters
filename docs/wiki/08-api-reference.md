@@ -42,10 +42,13 @@ API 키 동기화가 활성이면 `availableProviders` 는 계정에 저장된 �
 
 ```jsonc
 {
-  "topic": "주 4일 근무제, 지금 도입해야 할까?",   // 필수, 1~180자
+  "topic": "주 4일 근무제, 지금 도입해야 할까?",   // 필수, 1~2,000자
   "position": "…",                               // 선택, ≤ 4000자
   "mode": "live",                                // "demo" | "live"
+  "research": true,                              // 선택, 실제 AI 웹 검색
+  "researchTargets": ["근로 시간", "생산성"],     // 선택, 검색 전 확인한 목록
   "models": { "gpt": "gpt-5.4", "claude": "claude-sonnet-5-5", "gemini": "gemini-3.8-flash" },
+  "claudeEffort": "high",                        // 선택, low / medium / high / xhigh / max
   "credentials": { "claude": "sk-ant-…" },       // 선택, 동기화 활성 시 무시됨
   "gptAuthMode": "api-key",                       // "api-key" | "chatgpt"
   "gptAccountId": "…43자…",                      // chatgpt 모드에서 확인한 계정
@@ -65,13 +68,15 @@ API 키 동기화가 활성이면 `availableProviders` 는 계정에 저장된 �
 
 스트림을 열기 전에 세 제공자의 자격 증명을 모두 확인하므로, 설정 오류는 HTTP 상태로 즉시 반환됩니다.
 
+`researchTargets`는 실시간 모드에서 `research`가 참일 때만 허용합니다. 항목은 중복 없이 최대 16개이며 각 160자, 합계 2,000자까지입니다. 생략하거나 빈 배열을 보내면 주제 전체를 조사합니다. [항목별 웹 검색 동작](./04-debate-engine.md#항목별-웹-검색)을 참고하세요.
+
 ### `POST /api/connection-test`
 
 헤더: `X-Prism-Api-Key-Owner`. `maxDuration` 90초, 제공자 타임아웃 25초.
 
 ```jsonc
 // 요청
-{ "providerId": "claude", "apiKey": "sk-ant-…", "model": "claude-sonnet-5-5", "gptAuthMode": "api-key", "geminiAuthMode": "api-key", "gptAccountId": "…" }
+{ "providerId": "claude", "apiKey": "sk-ant-…", "model": "claude-sonnet-5-5", "claudeEffort": "high" }
 // 성공
 { "ok": true, "providerId": "claude", "model": "claude-sonnet-5-5", "latencyMs": 812 }
 // 실패

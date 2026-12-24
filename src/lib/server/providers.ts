@@ -1,4 +1,6 @@
 import type { ProviderId } from "../debate";
+import type { ClaudeEffort } from "../claude-effort";
+import { claudeOutput } from "./claude-output";
 import type { GptAuthMode } from "../chatgpt";
 import { PlanStreamError, readPlanResponse } from "./plan-stream";
 import { callLocalGemini, LocalCliError } from "./antigravity";
@@ -57,6 +59,7 @@ export async function callProvider(options: {
   prompt: string;
   signal: AbortSignal;
   timeoutMs?: number;
+  claudeEffort?: ClaudeEffort;
   authMode?: GptAuthMode;
   geminiAuthMode?: "api-key" | "antigravity";
 }): Promise<string> {
@@ -69,8 +72,9 @@ export async function callProvider(options: {
       throw new ProviderError("로컬 Gemini 요청을 처리하지 못했습니다.");
     }
   }
-  const timeout = AbortSignal.timeout(options.timeoutMs ?? 65_000);
-  const combined = AbortSignal.any([signal, timeout]);
+  // Debate turns use the caller's cancellation signal. Connection tests set a deadline.
+  const timeout = options.timeoutMs === undefined ? undefined : AbortSignal.timeout(options.timeoutMs);
+  const requestSignal = timeout ? AbortSignal.any([signal, timeout]) : signal;
   let url: string;
   let headers: Record<string, string>;
   let body: unknown;
@@ -88,8 +92,8 @@ export async function callProvider(options: {
     url = "https://api.anthropic.com/v1/messages";
     headers = { "x-api-key": apiKey, "anthropic-version": "2023-06-01" };
     body = {
-      model, system, messages: [{ role: "user", content: prompt }], max_tokens: 4096,
-      ...(model === "claude-fable-5-2" ? { output_config: { effort: "low" } } : {}),
+      model, system, messages: [{ role: "user", content: prompt }],
+      ...claudeOutput(model, options.claudeEffort, false),
     };
   } else {
     url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
@@ -104,8 +108,8 @@ export async function callProvider(options: {
     };
   }
   try {
-    combined.throwIfAborted();
-    const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body), signal: combined, cache: "no-store", redirect: "error" });
+    requestSignal.throwIfAborted();
+    const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body), signal: requestSignal, cache: "no-store", redirect: "error" });
     if (!response.ok) {
       // Never return or log upstream response bodies: they may contain submitted secrets.
       await response.body?.cancel();
@@ -119,7 +123,7 @@ export async function callProvider(options: {
     return providerId === "gpt" && options.authMode === "chatgpt" ? await readPlanResponse(response) : extractProviderText(providerId, await response.json());
   } catch (error) {
     if (signal.aborted) throw signal.reason ?? new DOMException("Aborted", "AbortError");
-    if (timeout.aborted) throw new ProviderError("응답 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.", 504);
+    if (timeout?.aborted) throw new ProviderError("응답 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.", 504);
     if (error instanceof ProviderError) throw error;
     if (error instanceof PlanStreamError) throw new ProviderError(error.message, error.status);
     throw new ProviderError("AI 서비스에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.");

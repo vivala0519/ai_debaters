@@ -49,6 +49,25 @@ test("successful Google search summary text alone cannot establish a citation", 
   assert.throws(() => parseGeminiResearchAnswer(text, [`Result\nSources:\n1. [Pricing](${invented})`]), /확인 가능한 출처/);
 });
 
+test("Gemini reports separate errors for missing tool sources, invalid responses and mismatched citations", () => {
+  const output = [{ citations: [source] }];
+  const valid = answer([{ text: "확인한 사실", sourceUrls: [source.url] }]);
+  assert.throws(() => parseGeminiResearchAnswer(valid, [undefined]), /확인 가능한 출처/);
+  assert.throws(() => parseGeminiResearchAnswer("plain text", output), /형식/);
+  const unmatched = answer([{ text: "근거가 없는 주장", sourceUrls: [invented] }]);
+  assert.throws(() => parseGeminiResearchAnswer(unmatched, output), /연결하지 못했습니다/);
+});
+
+test("a status-only ACP completion can use the numbered Google sources from PostToolUse", () => {
+  const url = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/NASA-Example";
+  const captured = `Sources:\n[1] [nasa.gov](${url})\n[2] [Other](${invented})`;
+  const text = answer([{ text: "발사일을 확인했습니다.", sourceUrls: [url, invented] }]);
+  assert.deepEqual(parseGeminiResearchAnswer(text, [undefined, captured]), {
+    content: "발사일을 확인했습니다. [1]",
+    sources: [{ title: "nasa.gov", url }],
+  });
+});
+
 test("Gemini plan research approves only one confirmed search tool call in this session", () => {
   const params = {
     sessionId: "search-session",

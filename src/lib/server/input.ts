@@ -1,4 +1,6 @@
-import { PROVIDERS, type DebateConfiguration, type DebateRequest, type ProviderId } from "../debate";
+import { MAX_TOPIC_LENGTH, PROVIDERS, type DebateConfiguration, type DebateRequest, type ProviderId } from "../debate";
+import { researchTargetsError } from "../research-targets";
+import { isClaudeEffort } from "../claude-effort";
 
 export const MAX_REQUEST_BYTES = 32_768;
 
@@ -48,15 +50,29 @@ export function validateDebateRequest(value: unknown): DebateRequest {
   if (value.gptAuthMode !== undefined && value.gptAuthMode !== "api-key" && value.gptAuthMode !== "chatgpt") throw new InputError("GPT 연결 방식을 확인해주세요.");
   if (value.geminiAuthMode !== undefined && value.geminiAuthMode !== "api-key" && value.geminiAuthMode !== "antigravity") throw new InputError("Gemini 연결 방식을 확인해주세요.");
   if (value.gptAccountId !== undefined && (typeof value.gptAccountId !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(value.gptAccountId))) throw new InputError("ChatGPT 계정 선택을 확인해주세요.");
-  if (value.research !== undefined && typeof value.research !== "boolean") throw new InputError("제품 정보 웹 검색 설정을 확인해주세요.");
-  if (value.research && value.mode !== "live") throw new InputError("제품 정보 웹 검색은 실제 AI 토론에서 사용할 수 있어요.", 422);
+  if (value.research !== undefined && typeof value.research !== "boolean") throw new InputError("웹 검색 설정을 확인해주세요.");
+  if (value.research && value.mode !== "live") throw new InputError("웹 검색은 실제 AI 토론에서 사용할 수 있어요.", 422);
+  const models = overrides(value.models, "models");
+  const claudeModel = models?.claude || process.env.ANTHROPIC_MODEL?.trim() || PROVIDERS.find(provider => provider.id === "claude")!.model;
+  if (value.claudeEffort !== undefined && !isClaudeEffort(claudeModel, value.claudeEffort)) {
+    throw new InputError("선택한 Claude 모델의 추론 수준을 확인해주세요.");
+  }
+  let researchTargets: string[] | undefined;
+  if (value.researchTargets !== undefined) {
+    if (!value.research || !Array.isArray(value.researchTargets)) throw new InputError("웹 검색 항목 설정을 확인해주세요.");
+    const error = researchTargetsError(value.researchTargets);
+    if (error) throw new InputError(error);
+    researchTargets = value.researchTargets.map(target => target.trim());
+  }
   return {
-    topic: textField(value.topic, "토론 주제", 180),
+    topic: textField(value.topic, "토론 주제", MAX_TOPIC_LENGTH),
     position: textField(value.position, "나의 입론", 4000, true),
     mode: value.mode,
     ...(value.research === true ? { research: true } : {}),
+    ...(researchTargets?.length ? { researchTargets } : {}),
     credentials: overrides(value.credentials, "credentials"),
-    models: overrides(value.models, "models"),
+    models,
+    ...(value.mode === "live" && value.claudeEffort !== undefined ? { claudeEffort: value.claudeEffort } : {}),
     ...(value.gptAuthMode !== undefined ? { gptAuthMode: value.gptAuthMode } : {}),
     ...(typeof value.gptAccountId === "string" ? { gptAccountId: value.gptAccountId } : {}),
     ...(value.geminiAuthMode !== undefined ? { geminiAuthMode: value.geminiAuthMode } : {}),

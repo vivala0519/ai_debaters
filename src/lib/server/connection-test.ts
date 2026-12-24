@@ -12,6 +12,7 @@ export function validateConnectionTestRequest(value: unknown): ConnectionTestReq
     throw new InputError("지원하지 않는 AI 설정입니다.");
   }
   const providerId = fields.providerId as ProviderId;
+  if (providerId !== "claude" && fields.claudeEffort !== undefined) throw new InputError("Claude 연결에서만 추론 수준을 선택할 수 있습니다.");
   if (fields.gptAuthMode !== undefined && fields.gptAuthMode !== "api-key" && fields.gptAuthMode !== "chatgpt") throw new InputError("GPT 연결 방식을 확인해주세요.");
   const usePlan = providerId === "gpt" && fields.gptAuthMode === "chatgpt";
   const useLocal = providerId === "gemini" && fields.geminiAuthMode === "antigravity";
@@ -22,6 +23,7 @@ export function validateConnectionTestRequest(value: unknown): ConnectionTestReq
     mode: "live",
     credentials: usePlan || useLocal ? undefined : { [providerId]: fields.apiKey },
     models: { [providerId]: fields.model },
+    claudeEffort: fields.claudeEffort,
     gptAccountId: fields.gptAccountId,
     geminiAuthMode: fields.geminiAuthMode,
   });
@@ -29,7 +31,12 @@ export function validateConnectionTestRequest(value: unknown): ConnectionTestReq
   const model = settings.models?.[providerId];
   if (!apiKey && !usePlan && !useLocal) throw new InputError("테스트할 API 키를 입력해 주세요.");
   if (!model) throw new InputError("테스트할 모델을 선택해 주세요.");
-  return { providerId, apiKey: apiKey || "", model, ...(usePlan ? { gptAuthMode: "chatgpt" as const, gptAccountId: settings.gptAccountId } : {}), ...(useLocal ? { geminiAuthMode: "antigravity" as const } : {}) };
+  return {
+    providerId, apiKey: apiKey || "", model,
+    ...(settings.claudeEffort ? { claudeEffort: settings.claudeEffort } : {}),
+    ...(usePlan ? { gptAuthMode: "chatgpt" as const, gptAccountId: settings.gptAccountId } : {}),
+    ...(useLocal ? { geminiAuthMode: "antigravity" as const } : {}),
+  };
 }
 
 export async function testProviderConnection(input: ConnectionTestRequest, signal: AbortSignal) {

@@ -200,7 +200,7 @@ export function createHistorySync(dependencies: Dependencies) {
           // Persist each successful batch before the next upload can race a clear.
           applySnapshot(snapshot);
         }
-        if (unsupportedResearch) update({ error: "제품 조사 기록을 이 기기에 보관했습니다. 서버가 조사 기록 동기화를 지원하면 자동으로 올립니다." });
+        if (unsupportedResearch) update({ error: "웹 검색 결과가 포함된 토론을 이 기기에 보관했습니다. 서버에서 지원하면 자동으로 동기화합니다." });
         else if (localOnly) update({ error: "일부 기록은 크기나 형식 제한으로 이 기기에만 보관합니다. 해당 기록은 내보내기로 보관할 수 있습니다." });
         return;
       } catch (error) {

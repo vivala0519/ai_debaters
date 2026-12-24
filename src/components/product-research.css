@@ -78,6 +78,49 @@
 .product-research-provider h4 { margin: 0; font-size: 14px; }
 .product-research-card h5 { margin: 14px 0 3px; color: var(--ink); font-size: 12px; }
 
+.research-item-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin: 14px 0 7px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.research-item-progress strong { color: var(--ink); }
+.research-item-meter { display: flex; height: 4px; border-radius: 4px; background: var(--border); overflow: hidden; }
+.research-item-meter > span { background: var(--success); }
+.research-item-meter > span + span { background: var(--warning); }
+.research-item-list { margin: 10px 0 0; padding: 0; list-style: none; }
+.research-item-list > li + li { border-top: 1px solid var(--border); }
+
+.research-item-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 42px;
+  padding: 8px 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.research-item-target { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
+.research-item-state { flex: none; font-size: 11px; }
+.research-item-state.is-searching, .research-item-state.is-retrying { color: var(--accent-text); }
+.research-item-state.is-verified { color: var(--success); }
+.research-item-state.is-unavailable { color: var(--warning); }
+.research-item-details > summary { list-style: none; cursor: pointer; }
+.research-item-details > summary::-webkit-details-marker { display: none; }
+.research-item-details > summary:hover .research-item-target { color: var(--accent-text); }
+.research-item-details > summary:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.research-item-details[open] { padding-bottom: 12px; }
+.research-item-details[open] > summary > svg { transform: rotate(180deg); }
+.research-item-details .product-research-content { margin-top: 0; }
+
 .product-research-content,
 .product-research-error,
 .product-research-placeholder {
@@ -107,6 +150,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  max-width: 100%;
   min-height: 32px;
   padding: 4px 0;
   color: var(--accent-text);
@@ -119,6 +163,8 @@
 
 @media (max-width: 850px) {
   .product-research-grid { grid-template-columns: minmax(0, 1fr); }
+  .research-item-row { min-height: 46px; font-size: 14px; }
+  .research-item-state { font-size: 12px; }
   .product-research-content, .product-research-error, .product-research-placeholder { font-size: 14px; }
   .product-research-sources a { min-height: 44px; }
 }

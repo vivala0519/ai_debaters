@@ -24,7 +24,30 @@
 .debate-start-description { margin-top: 9px; color: var(--muted); font-size: 12px; line-height: 1.8; }
 .debate-start-topic { display: flex; flex-direction: column; gap: 6px; margin-top: 20px; padding: 14px 16px; border: 1px solid var(--accent-border); border-radius: 10px; background: var(--accent-soft); }
 .debate-start-topic > span { color: var(--accent-text); font-size: 10px; font-weight: 600; }
-.debate-start-topic > strong { font-size: 14px; line-height: 1.7; font-weight: 600; overflow-wrap: anywhere; }
+.debate-start-topic > strong { font-size: 14px; line-height: 1.7; font-weight: 600; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 8.5em; overflow-y: auto; }
+.debate-start-targets { margin-top: 18px; }
+.debate-start-targets > div { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 5px; }
+.debate-start-targets label { display: inline-flex; align-items: center; gap: 6px; font-weight: 650; }
+.debate-start-targets span { color: var(--accent-text); font-size: 12px; font-weight: 600; }
+.debate-start-targets p { margin: 6px 0 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
+.debate-start-targets p:empty { margin: 0; }
+.debate-start-targets p.is-invalid { color: var(--danger); }
+.debate-start-targets textarea {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 9px 12px;
+  min-height: 66px;
+  resize: vertical;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.5;
+  scroll-margin-bottom: 95px;
+}
+.debate-start-targets textarea[aria-invalid="true"] { border-color: var(--danger); }
 .debate-start-participants { display: grid; gap: 10px; margin-top: 18px; }
 .debate-start-participant { min-width: 0; padding: 15px 16px; border: 1px solid var(--border); border-radius: 10px; }
 .debate-start-provider { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -44,7 +67,7 @@
 .debate-start-error > p > svg { margin-top: 3px; }
 .debate-start-error > button { min-height: 44px; margin: 5px 0 -5px 21px; padding: 8px 2px; font-size: 12px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
 .debate-start-note { margin-top: 17px; font-size: 11px; line-height: 1.85; color: var(--muted); }
-.debate-start-research { display: flex; gap: 8px; align-items: flex-start; margin-top: 15px; padding: 11px 12px; border-radius: 8px; background: var(--accent-soft); color: var(--accent-text); line-height: 1.6; }
+.debate-start-research { margin-top: 15px; padding: 11px 12px; border-radius: 8px; background: var(--accent-soft); color: var(--accent-text); line-height: 1.6; }
 .debate-start-settings { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin-top: 4px; color: var(--accent-text); font-size: 12px; font-weight: 550; }
 .debate-start-settings:hover { text-decoration: underline; text-underline-offset: 3px; }
 .debate-start-footer { position: sticky; bottom: 0; display: flex; justify-content: flex-end; align-items: center; gap: 9px; padding: 16px 28px; border-top: 1px solid var(--border); background: var(--surface-subtle); }

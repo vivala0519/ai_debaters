@@ -38,6 +38,12 @@ flowchart TD
 
 모든 요청은 `cache: "no-store"`, `redirect: "error"` 로 보내며 OpenAI 요청은 `store: false` 입니다.
 
+### Claude 추론 수준
+
+**AI 연결 설정 → Claude → 추론 수준**에서 모델이 지원하는 수준을 선택하고 저장합니다. 설정은 현재 브라우저 세션에 보관됩니다. 시작 팝업에 표시된 수준을 검색, 재검색, 세 라운드의 발언에 공통 적용합니다. 연결 테스트에는 저장 전 선택한 값이 적용됩니다.
+
+Fable 5.2의 프리즘 기본값은 기존과 같은 Low입니다. 다른 Claude 5 모델의 프리즘 기본값은 웹 검색에서 Low이고 발언은 API 기본값을 따릅니다. [Anthropic의 추론 수준 안내](https://platform.claude.com/docs/en/build-with-claude/effort)에서 각 단계의 차이를 확인할 수 있습니다.
+
 ### 연결 테스트
 
 설정 화면의 **연결 테스트**는 `POST /api/connection-test` 로 "Reply with OK only." 프롬프트를 보내고 지연 시간(`latencyMs`)만 반환합니다. 생성된 내용과 키는 응답에 포함되지 않습니다. 입력란이 비어 있으면 계정에 저장된 키로 테스트합니다.

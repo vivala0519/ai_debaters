@@ -1,5 +1,5 @@
-import type { DebateMessage, DebateMode, ProductResearch, ProviderId } from "./debate";
-import { MAX_RESEARCH_CONTENT_LENGTH, MAX_RESEARCH_SOURCES, MAX_RESEARCH_TITLE_LENGTH, safeResearchSource } from "./research";
+import { MAX_TOPIC_LENGTH, type DebateMessage, type DebateMode, type ProductResearch, type ProviderId } from "./debate";
+import { MAX_SAVED_RESEARCH_CONTENT_LENGTH, MAX_SAVED_RESEARCH_SOURCES, MAX_RESEARCH_TITLE_LENGTH, safeResearchSource } from "./research";
 
 export type SavedDebate = {
   id: string;
@@ -56,8 +56,8 @@ function parseSavedFinding(value: unknown): ProductResearch {
   // Google Search grounded findings and suggestions are only displayed live.
   if (value.providerId !== "gpt" && value.providerId !== "claude") throw new HistoryInputError();
   if (value.status !== "complete" && value.status !== "error") throw new HistoryInputError();
-  if (!Array.isArray(value.sources) || value.sources.length > MAX_RESEARCH_SOURCES) throw new HistoryInputError();
-  const content = text(value.content, MAX_RESEARCH_CONTENT_LENGTH, value.status === "complete");
+  if (!Array.isArray(value.sources) || value.sources.length > MAX_SAVED_RESEARCH_SOURCES) throw new HistoryInputError();
+  const content = text(value.content, MAX_SAVED_RESEARCH_CONTENT_LENGTH, value.status === "complete");
   if (value.status === "error") {
     if (content || value.sources.length) throw new HistoryInputError();
     return { providerId: value.providerId, status: "error", content, sources: [], error: text(value.error, 1000, true) };
@@ -118,7 +118,7 @@ export function parseHistoryDebate(value: unknown, now = Date.now()): SavedDebat
     if (new Set(research.map(finding => finding.providerId)).size !== research.length) throw new HistoryInputError();
   }
   const debate: SavedDebate = {
-    id: identifier(value.id), topic: text(value.topic, 180, true), position: text(value.position, 4000),
+    id: identifier(value.id), topic: text(value.topic, MAX_TOPIC_LENGTH, true), position: text(value.position, 4000),
     mode: value.mode, createdAt: new Date(timestamp).toISOString(), messages, status: value.status,
     ...(research?.length ? { research } : {}),
   };

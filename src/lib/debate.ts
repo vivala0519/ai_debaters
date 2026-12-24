@@ -1,6 +1,10 @@
+import type { ClaudeEffort } from "./claude-effort";
+
 export type ProviderId = "gpt" | "claude" | "gemini";
 export type DebateRound = 1 | 2 | 3;
 export type DebateMode = "demo" | "live";
+
+export const MAX_TOPIC_LENGTH = 2_000;
 
 export interface Provider {
   id: ProviderId;
@@ -37,6 +41,15 @@ export interface ResearchSource {
   title: string;
 }
 
+export interface ResearchItem {
+  target: string;
+  status: "pending" | "searching" | "retrying" | "verified" | "unavailable";
+  content?: string;
+  sources?: ResearchSource[];
+  searchEntryPoint?: string;
+  error?: string;
+}
+
 export interface ProductResearch {
   providerId: ProviderId;
   status: "complete" | "error";
@@ -51,8 +64,10 @@ export interface DebateRequest {
   position: string;
   mode: DebateMode;
   research?: boolean;
+  researchTargets?: string[];
   credentials?: Partial<Record<ProviderId, string>>;
   models?: Partial<Record<ProviderId, string>>;
+  claudeEffort?: ClaudeEffort;
   gptAuthMode?: "api-key" | "chatgpt";
   gptAccountId?: string;
   geminiAuthMode?: "api-key" | "antigravity";
@@ -60,7 +75,8 @@ export interface DebateRequest {
 
 export type DebateEvent =
   | { type: "start"; debateId: string; mode: DebateMode; providers: Provider[] }
-  | { type: "research-start" }
+  | { type: "research-start"; targets?: string[] }
+  | { type: "research-progress"; providerId: ProviderId; item: ResearchItem }
   | { type: "research-result"; finding: ProductResearch }
   | { type: "round-start"; round: DebateRound }
   | { type: "message"; message: DebateMessage }

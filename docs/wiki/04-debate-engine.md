@@ -7,15 +7,26 @@
 ## 실행 순서 (`runDebate`)
 
 1. `debateId = crypto.randomUUID()` 생성 후 `start` 이벤트 전송
-2. 라운드 1 → 2 → 3 반복
+2. 실시간 토론에서 웹 검색을 켰다면 세 AI가 각각 자료를 조사하고 검색 결과를 전송
+3. 라운드 1 → 2 → 3 반복
    - `round-start` 전송
    - **이전 라운드까지의 기록을 복사해 고정**(`precedingRounds`) — 같은 라운드에서 먼저 끝난 응답이 다른 AI의 프롬프트에 섞이지 않도록 합니다.
    - 세 제공자를 `Promise.all` 로 **병렬 호출**하고, 각 응답이 오는 즉시 `message` 이벤트 전송
    - `round-complete` 전송
    - 세 AI 모두 실패하면 `error` 이벤트를 보내고 중단
-3. `complete` 이벤트 (`hasErrors` 포함)
+4. `complete` 이벤트 (`hasErrors` 포함)
 
 한 AI만 실패하면 해당 메시지가 `status: "error"` 로 기록되고 토론은 계속됩니다. 다음 라운드 프롬프트에서는 실패한 발언을 *"응답을 받지 못했습니다. 추측하거나 만들어내지 마세요."* 로 치환합니다.
+
+## 항목별 웹 검색
+
+웹 검색을 켜면 시작 확인 창이 주제의 쉼표, 줄바꿈, 번호 목록 등을 바탕으로 검색 항목을 제안합니다. 사용자가 한 줄에 하나씩 수정할 수 있습니다. 목록이 비어 있으면 각 AI가 주제 전체를 한 번씩 조사합니다.
+
+목록을 확정하면 세 AI가 같은 항목들을 각각 조사합니다. 제공자별로 최대 2건씩 동시에 진행합니다. 항목 이름이 포함된 설명과 검색 도구의 출처가 연결된 경우에만 확인 건수에 포함합니다. 링크 연결 여부를 검사하므로 자료 자체의 정확성은 원문에서 확인해야 합니다.
+
+각 AI가 첫 검색을 마치면 누락된 항목만 한 번 더 조사합니다. 인증이나 사용 한도 오류가 발생한 AI는 추가 요청을 보내지 않습니다. 끝내 근거를 찾지 못한 항목은 **확인 불가**로 남기고 나머지 결과로 토론을 진행합니다.
+
+검색 카드에서 항목을 펼치면 근거와 출처 링크를 볼 수 있습니다. GPT와 Claude는 기록 및 내보내기에서 항목 순서대로 출처 번호를 다시 매깁니다. Gemini 결과는 실행 화면에서만 표시합니다. Gemini API의 검색 제안과 결과는 후속 발언에 포함하지 않으며 로컬 Antigravity 검색 결과는 해당 참가자의 발언에 활용합니다.
 
 ## 프롬프트 설계
 
@@ -47,6 +58,9 @@
 ```ts
 type DebateEvent =
   | { type: "start"; debateId: string; mode: "demo" | "live"; providers: Provider[] }
+  | { type: "research-start"; targets?: string[] }
+  | { type: "research-progress"; providerId: ProviderId; item: ResearchItem }
+  | { type: "research-result"; finding: ProductResearch }
   | { type: "round-start"; round: 1 | 2 | 3 }
   | { type: "message"; message: DebateMessage }
   | { type: "round-complete"; round: 1 | 2 | 3 }
@@ -68,7 +82,7 @@ complete
 
 - **하트비트**: 생성 중 연결이 끊기지 않도록 15초마다 빈 줄(`\n`)을 보냅니다. 클라이언트는 빈 줄을 무시해야 합니다.
 - **취소**: 클라이언트가 연결을 끊으면 `request.signal` → 내부 `AbortController` 로 전파되어 진행 중인 제공자 호출이 중단됩니다.
-- **최대 실행 시간**: `maxDuration = 240`초. 제공자 호출 하나의 기본 타임아웃은 65초입니다.
+- **실행 시간**은 배포 설정에서 `maxDuration = 240`초입니다. 웹 검색과 토론 발언 요청에는 별도의 앱 타이머를 두지 않습니다.
 - **버퍼링 방지**: `Cache-Control: no-transform`, `X-Accel-Buffering: no` 헤더를 사용합니다.
 
 ## 클라이언트 처리 (`page.tsx`)
@@ -102,4 +116,4 @@ complete
 | 출력 토큰 한도 (`incomplete`, `max_tokens`, `MAX_TOKENS`) | 출력 제한으로 중단 | 502 |
 | 텍스트 없음 | 텍스트 답변 없음 | 502 |
 
-모든 제공자의 출력 상한은 `4096` 토큰이며, Gemini의 `thought: true` 파트는 결과에서 제외됩니다.
+Claude의 추론과 답변은 같은 출력 한도를 사용합니다. 프리즘 기본값과 Low는 4,096토큰, Medium은 8,192토큰, High는 16,384토큰, XHigh와 Max는 32,768토큰까지 허용합니다. Gemini의 `thought: true` 파트는 결과에서 제외됩니다.

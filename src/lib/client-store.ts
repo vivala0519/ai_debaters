@@ -1,11 +1,13 @@
 import { PROVIDERS, ROUNDS, type DebateMessage, type ProviderId } from "./debate";
 import { validSavedResearch, type SavedDebate } from "./history";
 import type { HistorySyncMetadata } from "./history-sync";
+import { isClaudeEffort, type ClaudeEffort } from "./claude-effort";
 export type { SavedDebate } from "./history";
 
 export type ApiSettings = {
   credentials: Record<ProviderId, string>;
   models: Record<ProviderId, string>;
+  claudeEffort?: ClaudeEffort;
   gptAuthMode?: "api-key" | "chatgpt";
   geminiAuthMode?: "api-key" | "antigravity";
 };
@@ -25,6 +27,7 @@ export function readSettings(): ApiSettings | null {
     if (!data.credentials || !data.models || !ids.every(id => typeof data.credentials[id] === "string" && typeof data.models[id] === "string")) return null;
     if (data.gptAuthMode !== undefined && data.gptAuthMode !== "api-key" && data.gptAuthMode !== "chatgpt") return null;
     if (data.geminiAuthMode !== undefined && data.geminiAuthMode !== "api-key" && data.geminiAuthMode !== "antigravity") return null;
+    if (!isClaudeEffort(data.models.claude, data.claudeEffort)) delete data.claudeEffort;
     return data as ApiSettings;
   } catch { return null; }
 }
@@ -72,13 +75,13 @@ function literalMarkdown(value: string): string {
 }
 
 export function debateMarkdown(debate: SavedDebate) {
-  const sections = [`# ${debate.topic}`];
+  const sections = [`# ${debate.topic.replace(/[\r\n]+/g, " ")}`];
   const providerName = (id: ProviderId) => PROVIDERS.find(provider => provider.id === id)?.name ?? id;
   if (debate.mode === "demo") sections.push("> 데모 토론: 실제 AI가 생성한 답변이 아닌 흐름 예시입니다.");
   if (debate.position) sections.push(`나의 입론: ${debate.position}`);
   const findings = debate.mode === "live" ? validSavedResearch(debate.research) : undefined;
   if (findings) {
-    sections.push("## 토론 전 제품 조사");
+    sections.push("## 토론 전 웹 검색");
     for (const finding of findings) {
       sections.push(`### ${providerName(finding.providerId)}`);
       if (finding.status === "error") {
@@ -86,8 +89,8 @@ export function debateMarkdown(debate: SavedDebate) {
         continue;
       }
       // Only citation markers tied to an actual provider source become links.
-      const content = finding.content.split(/(\[[1-8]\])/g).map((part, index) => {
-        const source = index % 2 === 1 ? finding.sources[Number(part[1]) - 1] : undefined;
+      const content = finding.content.split(/(\[\d{1,3}\])/g).map((part, index) => {
+        const source = index % 2 === 1 ? finding.sources[Number(part.slice(1, -1)) - 1] : undefined;
         return source ? `[${literalMarkdown(part)}](<${source.url}>)` : literalMarkdown(part);
       }).join("");
       sections.push(content);

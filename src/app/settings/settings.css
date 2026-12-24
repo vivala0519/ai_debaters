@@ -40,6 +40,7 @@
 .chatgpt-plan-panel>.chatgpt-save-note{font-size:9px;color:var(--muted);margin-top:13px}
 .chatgpt-plan-error{padding:10px 12px;border:1px solid var(--danger-border);background:var(--danger-soft);border-radius:5px;color:var(--danger);font-size:10px;line-height:1.9;margin-top:12px}
 .settings-fields.using-plan{grid-template-columns:1fr}
+.settings-claude-effort { margin-top: 16px; }
 .gemini-local-steps{padding-left:18px;margin:12px 0;font-size:11px;line-height:2;color:var(--muted)}.gemini-local-steps a,.gemini-local-steps button{display:inline-flex;align-items:center;gap:4px;color:var(--accent-text)}.gemini-local-steps code{padding:2px 5px;border:1px solid var(--border);border-radius:4px;background:var(--surface)}.gemini-local-steps button{margin-left:5px;font-size:10px}.gemini-local-panel .gemini-local-status{padding:10px;border:1px solid var(--border);border-radius:6px;background:var(--surface)}
 .chatgpt-welcome{padding:28px;border:1px solid var(--border);border-radius:14px;background:var(--surface);color:var(--ink);max-width:420px;width:90vw;box-shadow:0 20px 80px rgba(31, 41, 55, 0.125)}
 .chatgpt-welcome::backdrop{background:rgba(31, 41, 55, 0.333);backdrop-filter:blur(3px)}

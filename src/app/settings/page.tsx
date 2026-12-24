@@ -8,6 +8,7 @@ import { ProviderMark } from "@/components/brand";
 import { readSettings, settingsStorageKey, type ApiSettings } from "@/lib/client-store";
 import { PROVIDERS, type ProviderId } from "@/lib/debate";
 import { getModelOptions } from "@/lib/model-options";
+import { CLAUDE_EFFORT_LABELS, claudeEffortsFor, describeClaudeEffort, isClaudeEffort } from "@/lib/claude-effort";
 import type { ConnectionTestRequest, ConnectionTestResponse } from "@/lib/connection-test";
 import type { ChatGptStatus, ChatGptModel, GptAuthMode } from "@/lib/chatgpt";
 import { ChatGptConnection } from "@/components/chatgpt-connection";
@@ -162,7 +163,20 @@ export default function SettingsPage() {
   function updateField(group: "credentials" | "models", id: ProviderId, value: string) {
     cancelTest(id);
     if (group === "credentials") setRemovedKeys(current => ({ ...current, [id]: false }));
-    setSettings(current => ({ ...current, [group]: { ...current[group], [id]: value } }));
+    setSettings(current => ({
+      ...current, [group]: { ...current[group], [id]: value },
+      ...(group === "models" && id === "claude" && !isClaudeEffort(value, current.claudeEffort) ? { claudeEffort: undefined } : {}),
+    }));
+    setDirty(true);
+    setStatus(null);
+  }
+
+  function updateClaudeEffort(value: string) {
+    cancelTest("claude");
+    setSettings(current => ({
+      ...current,
+      claudeEffort: isClaudeEffort(current.models.claude, value) ? value : undefined,
+    }));
     setDirty(true);
     setStatus(null);
   }
@@ -185,6 +199,7 @@ export default function SettingsPage() {
     const timeout = setTimeout(() => controller.abort(new DOMException("Connection test timed out", "TimeoutError")), 35_000);
     try {
       const request: ConnectionTestRequest = { providerId: id, apiKey: usePlan || useLocal ? "" : apiKey, model, ...(usePlan ? { gptAuthMode: "chatgpt", gptAccountId: planStatus?.activeAccountId || undefined } : {}), ...(useLocal ? { geminiAuthMode: "antigravity" } : {}) };
+      if (id === "claude" && settings.claudeEffort) request.claudeEffort = settings.claudeEffort;
       const response = await fetch("/api/connection-test", {
         method: "POST", headers: { "Content-Type": "application/json", "X-Prism-Api-Key-Owner": account.id },
         body: JSON.stringify(request), signal: AbortSignal.any([controller.signal, account.controller.signal]), cache: "no-store",
@@ -224,6 +239,7 @@ export default function SettingsPage() {
       normalized.credentials[provider.id] = settings.credentials[provider.id].trim();
       normalized.models[provider.id] = settings.models[provider.id].trim() || provider.model;
     }
+    if (isClaudeEffort(normalized.models.claude, settings.claudeEffort)) normalized.claudeEffort = settings.claudeEffort;
     try {
       if (cloud.enabled) {
         const credentials: Partial<Record<ProviderId, string>> = {};
@@ -246,7 +262,7 @@ export default function SettingsPage() {
       catch { throw new Error(cloud.enabled ? "API 키는 계정에 저장했지만, 모델과 연결 방식은 브라우저에 저장하지 못했습니다. 브라우저 설정을 확인해 주세요." : "브라우저가 세션 저장을 허용하지 않습니다. 브라우저 설정을 확인해 주세요."); }
       setSettings(normalized);
       setDirty(false);
-      setStatus({ text: cloud.enabled ? "API 키를 계정에 암호화해 저장했습니다. 같은 Google 계정으로 다른 기기에서도 사용할 수 있습니다." : "현재 브라우저 세션에 설정을 저장했습니다. 이 서버에는 기기 간 API 키 동기화가 설정되지 않았습니다." });
+      setStatus({ text: cloud.enabled ? "설정을 저장했습니다. API 키는 계정에 동기화되며 모델, 추론 수준과 연결 방식은 현재 브라우저 세션에 저장됩니다." : "현재 브라우저 세션에 설정을 저장했습니다. 이 서버에는 기기 간 API 키 동기화가 설정되지 않았습니다." });
       return true;
     } catch (error) {
       if (owner.current === account) setStatus({ text: error instanceof Error && error.name !== "TypeError" && error.name !== "SyntaxError" && error.name !== "TimeoutError" ? error.message : "설정을 저장하지 못했습니다. 입력한 키는 유지됩니다. 다시 시도해 주세요.", error: true });
@@ -295,6 +311,7 @@ export default function SettingsPage() {
   }
 
   const actionsBlocked = !ready || !cloud || cloudLoading || !!cloudError || saving;
+  const claudeEfforts = claudeEffortsFor(settings.models.claude);
   const hasApiKey = (id: ProviderId) => !!settings.credentials[id].trim() || !!(cloud?.enabled && cloud.configuredProviders.includes(id) && !removedKeys[id]);
   const enteredCount = PROVIDERS.filter(provider => provider.id === "gpt" && settings.gptAuthMode === "chatgpt" ? planStatus?.connected : provider.id === "gemini" && settings.geminiAuthMode === "antigravity" ? geminiLocal?.ready : hasApiKey(provider.id)).length;
 
@@ -354,6 +371,21 @@ export default function SettingsPage() {
                     <ChevronDown size={16} aria-hidden="true" />
                   </div>
                   <p id={`${provider.id}-model-help`} className="settings-field-help">{useLocal ? "이 PC의 Antigravity CLI가 제공한 Gemini 모델 목록입니다. 실제 계정 접근 권한은 연결 테스트로 확인하세요." : usePlan ? "연결한 ChatGPT 계정의 모델 목록입니다. 실제 접근 여부는 연결 테스트로 확인하세요." : "사용할 모델을 선택하세요. 접근 권한은 계정에 따라 다릅니다."}</p>
+                  {provider.id === "claude" && claudeEfforts.length > 0 && <div className="settings-claude-effort">
+                    <div className="settings-label-row"><label htmlFor="claude-effort">추론 수준</label></div>
+                    <div className="settings-model-select">
+                      <select id="claude-effort" value={settings.claudeEffort ?? ""} onChange={event => updateClaudeEffort(event.target.value)}
+                        disabled={!ready} aria-describedby="claude-effort-help">
+                        <option value="">프리즘 기본값</option>
+                        {claudeEfforts.map(level => <option key={level} value={level}>{CLAUDE_EFFORT_LABELS[level]}</option>)}
+                      </select>
+                      <ChevronDown size={16} aria-hidden="true" />
+                    </div>
+                    <p id="claude-effort-help" className="settings-field-help">
+                      {settings.claudeEffort ? "웹 검색과 모든 토론 라운드에 적용됩니다." : `현재 설정 · ${describeClaudeEffort(settings.models.claude, undefined, true)}`}
+                      <br/>추론 수준을 높이면 응답 시간과 API 비용이 늘어날 수 있습니다.
+                    </p>
+                  </div>}
                 </div>
               </div>
               <div className="settings-connection-test">
@@ -381,7 +413,7 @@ export default function SettingsPage() {
           <div className={`settings-status ${status?.error ? "is-error" : ""}`} role="status" aria-live="polite">{status && <>{status.error ? <LockKeyhole size={15} /> : <Check size={15} />}{status.text}</>}</div>
           </fieldset>
         </form>
-        <p className="settings-footnote">API 키 연결에는 각 서비스의 API 요금이 적용됩니다. 로컬에서 ChatGPT 플랜과 Antigravity CLI를 연결해 제품 정보를 검색할 수 있습니다. <Link href="/">키 없이 데모 체험하기<ArrowUpRight size={12} /></Link></p>
+        <p className="settings-footnote">API 키 연결에는 각 서비스의 API 요금이 적용됩니다. 로컬에서는 ChatGPT 플랜과 Antigravity CLI로 웹을 검색할 수 있습니다. <Link href="/">키 없이 데모 체험하기<ArrowUpRight size={12} /></Link></p>
       </div>
     </main>
   </div>;
