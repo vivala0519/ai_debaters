@@ -1,6 +1,6 @@
 import type { DebateEvent } from "@/lib/debate";
 import { runDebate } from "@/lib/server/debate-engine";
-import { getConfiguration, InputError, readRequestJson, resolveSettings, validateDebateRequest } from "@/lib/server/input";
+import { getConfiguration, InputError, readDebateRequest, resolveSettings } from "@/lib/server/input";
 import { getPlanAccessToken, getPlanStatus, requireSameOrigin } from "@/lib/server/chatgpt-auth";
 import { getRequestOrigin } from "@/lib/server/request-origin";
 import { getLocalGeminiStatus, requireLocalCliRequest } from "@/lib/server/antigravity";
@@ -45,7 +45,7 @@ export async function POST(request: Request) {
     if (origin && origin !== getRequestOrigin(request)) {
       throw new InputError("이 사이트에서 토론을 시작해 주세요.", 403);
     }
-    const input = validateDebateRequest(await readRequestJson(request));
+    const input = await readDebateRequest(request);
     const usePlan = input.mode === "live" && input.gptAuthMode === "chatgpt";
     const useLocal = input.mode === "live" && input.geminiAuthMode === "antigravity";
     if (input.research && usePlan) requireSameOrigin(request);

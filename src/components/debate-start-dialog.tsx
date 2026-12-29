@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, ArrowRight, Check, LoaderCircle, Search, Settings2, X } from "lucide-react";
 import { ProviderMark } from "@/components/brand";
+import { PhotoPreview } from "@/components/debate-photo";
 import type { DebateMode } from "@/lib/debate";
 import type { DebateStartParticipant } from "@/lib/debate-start";
 import { claudeEffortsFor, describeClaudeEffort } from "@/lib/claude-effort";
@@ -16,6 +17,7 @@ interface DebateStartDialogProps {
   error: string;
   mode: DebateMode;
   topic: string;
+  photo?: string;
   research: boolean;
   geminiPlan: boolean;
   participants: readonly DebateStartParticipant[];
@@ -24,7 +26,7 @@ interface DebateStartDialogProps {
   onRetry: () => void;
 }
 
-export function DebateStartDialog({ open, loading, error, mode, topic, research, geminiPlan, participants, onClose, onConfirm, onRetry }: DebateStartDialogProps) {
+export function DebateStartDialog({ open, loading, error, mode, topic, photo, research, geminiPlan, participants, onClose, onConfirm, onRetry }: DebateStartDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const backdropPointerRef = useRef(false);
@@ -95,7 +97,14 @@ export function DebateStartDialog({ open, loading, error, mode, topic, research,
         <button type="button" className="debate-start-close" onClick={onClose} aria-label="토론 시작 확인 닫기"><X size={20} aria-hidden="true"/></button>
       </header>
       <p id={descriptionId} className="debate-start-description">각 AI의 연결 방식과 사용할 모델을 확인해주세요.</p>
-      <div className="debate-start-topic"><span>{mode === "demo" ? "데모 토론" : "실시간 토론"}</span><strong>{topic}</strong></div>
+      <div className="debate-start-topic">
+        <span>{mode === "demo" ? "데모 토론" : "실시간 토론"}</span><strong>{topic}</strong>
+        {photo && <div className="debate-photo-confirm">
+          <PhotoPreview photo={photo}/>
+          <p>세 AI에 매 라운드 사진을 보내므로 사용량이 늘어날 수 있습니다.
+            {research && " 웹 검색에는 입력한 글만 사용합니다."} 토론 기록에는 사진이 저장되지 않습니다.</p>
+        </div>}
+      </div>
 
       {research && <div className="debate-start-targets">
         <div>
@@ -135,6 +144,10 @@ export function DebateStartDialog({ open, loading, error, mode, topic, research,
       {!loading && !error && !settingsReady && <p className="debate-start-status">설정이 필요한 AI를 연결한 뒤 다시 확인해주세요.</p>}
       {research && !loading && !error && <p className="debate-start-research">웹 검색과 토론에 각 플랜의 사용량이나 API 요금이 적용됩니다.{!geminiPlan && " Gemini API 검색은 결제가 설정된 프로젝트에서 사용할 수 있습니다."}</p>}
       {!research && <p className="debate-start-note">{mode === "demo" ? "데모 모드에서는 예시 응답을 사용하며 API나 플랜 사용량이 차감되지 않습니다." : "API 연결은 각 제공자의 API 사용량으로 처리됩니다. 플랜 연결 여부와 사용할 모델을 확인해주세요."}</p>}
+      {mode === "live" && <p className="debate-start-note">
+        Claude가 발언 중 출력 한도에 도달하면 한 번 더 요청하며 추가 요금이 발생할 수 있습니다.
+        {participants.some(p => p.id === "claude" && claudeEffortsFor(p.model).includes("low")) && " 첫 답변이 비어 있으면 추론 수준을 Low로 설정해 재시도합니다."}
+      </p>}
       <Link href="/settings" onClick={onClose} className="debate-start-settings"><Settings2 size={15} aria-hidden="true"/>연결 및 모델 설정 변경<ArrowRight size={14} aria-hidden="true"/></Link>
     </div>
     <footer className="debate-start-footer">

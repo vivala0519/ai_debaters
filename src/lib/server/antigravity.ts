@@ -5,6 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { LocalGeminiStatus, LocalGeminiModel } from "../gemini-local";
+import { PHOTO_MIME, PHOTO_PREFIX } from "../photo";
 import { MAX_RESEARCH_CONTENT_LENGTH, MAX_RESEARCH_SOURCES, safeResearchSource } from "../research";
 import type { ResearchSource } from "../debate";
 import { InputError } from "./input";
@@ -150,18 +151,29 @@ function quoteHookArgument(value: string) {
   return process.platform === "win32" ? `"${value}"` : `'${value.replaceAll("'", "'\\''")}'`;
 }
 
-export async function callLocalGemini(options: LocalGeminiOptions & { timeoutMs?: number }): Promise<string> {
+export async function callLocalGemini(options: LocalGeminiOptions & { timeoutMs?: number; photo?: string }): Promise<string> {
   const executable = await requireLocalGeminiCli(options.model);
   const directory = await mkdtemp(path.join(tmpdir(), "agora-cli-debate-"));
   try {
     // Isolated workspace, a custom agent declaring no tools, no shell interpolation.
     await mkdir(path.join(directory, ".agents", "agents"), { recursive: true });
-    // Enforce the text-only boundary before tool execution; init.tools is only
+    // Enforce the no-tools boundary before tool execution; init.tools is only
     // catalog metadata. Keep this hook local to the disposable workspace.
     const hookFile = path.join(directory, ".agents", "deny-tools.cjs");
     await writeFile(hookFile, 'process.stdout.write(JSON.stringify({decision:"deny",reason:"This session accepts text-only debate answers; tools are disabled."}));\n', { mode: 0o600 });
     await writeFile(path.join(directory, ".agents", "hooks.json"), JSON.stringify({ "agora-text-only": { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: `${quoteHookArgument(process.execPath)} ${quoteHookArgument(hookFile)}`, timeout: 5 }] }] } }), { mode: 0o600 });
-    await writeFile(path.join(directory, ".agents", "agents", "agora-debater.md"), `---\nname: agora-debater\ndescription: Text-only AI debate participant\ntools: []\nmainAgent: true\nsubagent: false\ncommandExecutionPolicy: off\n---\n${options.system}\nAnswer only from the provided debate text. Do not use tools or access files.\n`, { mode: 0o600 });
+    const agentConfig = options.photo
+      ? "description: AI debate participant\ninheritMcp: false\ninheritCustomizations: true"
+      : "description: Text-only AI debate participant";
+    const material = options.photo ? "debate text and photo" : "debate text";
+    const system = `${options.system}\nAnswer only from the provided ${material}. Do not use tools or access files.`;
+    await writeFile(path.join(directory, ".agents", "agents", "agora-debater.md"), `---\nname: agora-debater\n${agentConfig}\ntools: []\nmainAgent: true\nsubagent: false\ncommandExecutionPolicy: off\n---\n${system}\n`, { mode: 0o600 });
+    if (options.photo) {
+      // ACP accepts inline images without granting the agent access to any files.
+      const turn = await runAcp(executable, directory, "agora-debater", { ...options, system }, { kind: "debate", photo: options.photo });
+      if (!turn.answer.trim()) throw new LocalCliError("로컬 Gemini가 텍스트 답변을 반환하지 않았습니다.");
+      return turn.answer.trim();
+    }
     // Both execFile and agy treat zero as no deadline. Connection tests supply their own limit.
     const timeout = options.timeoutMs ?? 0;
     const output = await runCli(executable, ["--agent", "agora-debater", "--disable-slash-commands", "--model", options.model, "--input-format", "stream-json", "--output-format", "stream-json", "--print-timeout", `${Math.ceil(timeout / 1000)}s`], directory, options.signal, timeout,
@@ -289,9 +301,10 @@ async function readSearchSources(customizations: string): Promise<string[]> {
   }
 }
 
-type ResearchTurn = { answer: string; toolOutputs: unknown[] };
+type AcpTask = { kind: "research" } | { kind: "debate"; photo: string };
+type AcpTurn = { answer: string; toolOutputs: unknown[] };
 
-function acpError(error: Record<string, unknown>) {
+function acpError(error: Record<string, unknown>, task: AcpTask) {
   const message = typeof error.message === "string" ? error.message : "";
   if (error.code === -32000 || /auth|sign.?in|log.?in|credentials/i.test(message)) {
     return new LocalCliError("터미널에서 agy로 Google 계정에 로그인해주세요.", 401);
@@ -299,7 +312,9 @@ function acpError(error: Record<string, unknown>) {
   if (/quota|rate.?limit|resource.?exhausted/i.test(message)) {
     return new LocalCliError("Google 구독의 Antigravity 사용 한도에 도달했습니다.", 429);
   }
-  return new LocalCliError("Antigravity CLI가 웹 검색 요청을 완료하지 못했습니다.");
+  return new LocalCliError(task.kind === "debate"
+    ? "Gemini가 사진을 포함한 토론 요청을 처리하지 못했습니다. 선택한 모델이 사진 입력을 지원하는지 확인해주세요."
+    : "Antigravity CLI가 웹 검색 요청을 완료하지 못했습니다.");
 }
 
 function configValue(response: Record<string, unknown>, id: string) {
@@ -322,9 +337,19 @@ export function searchPermission(
   return typeof allow?.optionId === "string" ? { outcome: "selected", optionId: allow.optionId } : { outcome: "cancelled" };
 }
 
-function runResearchAcp(executable: string, directory: string, profile: string, agent: string, options: LocalGeminiOptions) {
-  if (options.signal.aborted) return Promise.reject(new LocalCliError("로컬 Gemini 요청이 취소되었습니다.", 499));
-  return new Promise<ResearchTurn>((resolve, reject) => {
+async function runAcp(executable: string, directory: string, agent: string, options: LocalGeminiOptions, task: AcpTask) {
+  const profile = path.join(directory, "profile");
+  const settingsDirectory = path.join(profile, "antigravity-cli");
+  await mkdir(settingsDirectory, { recursive: true });
+  await writeFile(path.join(settingsDirectory, "settings.json"), JSON.stringify({
+    modelProvider: "",
+    useG1Credits: false,
+    agentMode: "",
+    toolPermission: "request-review",
+    permissions: { deny: ["read_file(*)", "write_file(*)", "command(*)", "read_url(*)", "execute_url(*)", "mcp(*)"] },
+  }), { mode: 0o600 });
+  if (options.signal.aborted) throw new LocalCliError("로컬 Gemini 요청이 취소되었습니다.", 499);
+  return new Promise<AcpTurn>((resolve, reject) => {
     const child = spawn(executable, [
       "acp", "--agent", agent, "--gemini-dir", profile, "--log-file", path.join(directory, "acp.log"),
       "--include-default-customizations=false", "--disable-telemetry",
@@ -334,11 +359,13 @@ function runResearchAcp(executable: string, directory: string, profile: string, 
     let answer = "";
     let buffer = "";
     let byteCount = 0;
+    // A user_message_chunk can echo the full topic and the inline image on stdout.
+    const outputLimit = 1_048_576 + Buffer.byteLength(JSON.stringify(options.prompt)) + (task.kind === "debate" ? task.photo.length : 0);
     let finished = false;
     const knownTools = new Map<string, string>();
     const toolOutputs: unknown[] = [];
     const selected = splitResearchModel(options.model);
-    const invalid = () => new LocalCliError("Gemini 검색용 Antigravity CLI 응답을 확인할 수 없습니다. CLI를 업데이트해주세요.");
+    const invalid = () => new LocalCliError("Gemini의 Antigravity CLI 응답을 확인할 수 없습니다. CLI를 업데이트해주세요.");
     function finish(error?: Error) {
       if (finished) return;
       finished = true;
@@ -360,7 +387,10 @@ function runResearchAcp(executable: string, directory: string, profile: string, 
     function prompt() {
       request(5, "session/prompt", {
         sessionId: session,
-        prompt: [{ type: "text", text: options.prompt }],
+        prompt: [
+          ...(task.kind === "debate" ? [{ type: "image", mimeType: PHOTO_MIME, data: task.photo.slice(PHOTO_PREFIX.length) }] : []),
+          { type: "text", text: options.prompt },
+        ],
       });
     }
     function configureEffort(result: Record<string, unknown>) {
@@ -376,6 +406,7 @@ function runResearchAcp(executable: string, directory: string, profile: string, 
         if (content?.type === "text" && typeof content.text === "string") answer += content.text;
       }
       if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") {
+        if (task.kind === "debate") return finish(new LocalCliError("로컬 Gemini가 토론 중 도구 사용을 요청해 답변을 중단했습니다."));
         if (typeof update.toolCallId !== "string") return finish(invalid());
         const name = update.name ?? knownTools.get(update.toolCallId);
         if (name !== undefined && name !== "search_web") {
@@ -400,25 +431,29 @@ function runResearchAcp(executable: string, directory: string, profile: string, 
         const params = record(event.params);
         if (event.method === "session/update") handleUpdate(params);
         if (event.id !== undefined && event.method === "session/request_permission") {
-          send({ id: event.id, result: { outcome: searchPermission(params, session, knownTools) } });
+          const outcome = task.kind === "research" ? searchPermission(params, session, knownTools) : { outcome: "cancelled" };
+          send({ id: event.id, result: { outcome } });
         } else if (event.id !== undefined) {
-          send({ id: event.id, error: { code: -32601, message: "This client only supports web search." } });
+          send({ id: event.id, error: { code: -32601, message: "Unsupported method." } });
         }
         return;
       }
       const error = record(event.error);
-      if (error) return finish(acpError(error));
+      if (error) return finish(acpError(error, task));
       const result = record(event.result);
       if (!result) return finish(invalid());
       switch (event.id) {
         case 1:
           if (result.protocolVersion !== 1) return finish(invalid());
+          if (task.kind === "debate" && record(record(result.agentCapabilities)?.promptCapabilities)?.image !== true) {
+            return finish(new LocalCliError("이 Antigravity CLI는 사진 입력을 지원하지 않습니다. CLI를 업데이트하거나 Gemini API 키를 사용해주세요.", 422));
+          }
           request(2, "session/new", {
             cwd: directory,
             mcpServers: [],
             _meta: {
-              agy: { enabledTools: ["search_web"] },
-              antigravity: { systemPrompt: { append: researchSystem(options.system) } },
+              agy: { enabledTools: task.kind === "research" ? ["search_web"] : [] },
+              antigravity: { systemPrompt: { append: task.kind === "research" ? researchSystem(options.system) : options.system } },
             },
           });
           break;
@@ -437,7 +472,8 @@ function runResearchAcp(executable: string, directory: string, profile: string, 
           prompt();
           break;
         case 5:
-          finish(result.stopReason === "end_turn" ? undefined : new LocalCliError("로컬 Gemini가 웹 검색을 완료하지 못했습니다."));
+          finish(result.stopReason === "end_turn" ? undefined : new LocalCliError(task.kind === "research"
+            ? "로컬 Gemini가 웹 검색을 완료하지 못했습니다." : "로컬 Gemini가 사진을 포함한 토론을 완료하지 못했습니다."));
           break;
         default:
           finish(invalid());
@@ -455,7 +491,7 @@ function runResearchAcp(executable: string, directory: string, profile: string, 
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
       if (finished) return;
       byteCount += Buffer.byteLength(chunk);
-      if (byteCount > 1_048_576) return finish(invalid());
+      if (byteCount > outputLimit) return finish(invalid());
       const lines = (buffer + chunk).split("\n");
       buffer = lines.pop() ?? "";
       for (const line of lines) {
@@ -478,10 +514,7 @@ export async function searchLocalGemini(options: LocalGeminiOptions): Promise<{ 
   const agent = `prism-web-search-${randomUUID()}`;
   try {
     const customizations = path.join(directory, ".agents");
-    const profile = path.join(directory, "profile");
-    const settingsDirectory = path.join(profile, "antigravity-cli");
     await mkdir(path.join(customizations, "agents"), { recursive: true });
-    await mkdir(settingsDirectory, { recursive: true });
     const hookFile = path.join(customizations, "search-policy.cjs");
     const hook = {
       type: "command",
@@ -496,18 +529,11 @@ export async function searchLocalGemini(options: LocalGeminiOptions): Promise<{ 
           PostToolUse: [{ matcher: "search_web", hooks: [hook] }],
         },
       }), { mode: 0o600 }),
-      writeFile(path.join(settingsDirectory, "settings.json"), JSON.stringify({
-        modelProvider: "",
-        useG1Credits: false,
-        agentMode: "",
-        toolPermission: "request-review",
-        permissions: { deny: ["read_file(*)", "write_file(*)", "command(*)", "read_url(*)", "execute_url(*)", "mcp(*)"] },
-      }), { mode: 0o600 }),
       writeFile(path.join(customizations, "agents", `${agent}.md`),
         `---\nname: ${agent}\ndescription: Research debate topics using only Google web search\ntools: [search_web]\nmainAgent: true\nsubagent: false\ncommandExecutionPolicy: off\ninheritMcp: false\ninheritCustomizations: true\n---\n${researchSystem(options.system)}\n`,
         { mode: 0o600 }),
     ]);
-    const turn = await runResearchAcp(executable, directory, profile, agent, options);
+    const turn = await runAcp(executable, directory, agent, options, { kind: "research" });
     const sources = await readSearchSources(customizations);
     return parseGeminiResearchAnswer(turn.answer, [...turn.toolOutputs, ...sources]);
   } finally {

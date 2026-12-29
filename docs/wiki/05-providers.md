@@ -44,6 +44,8 @@ flowchart TD
 
 Fable 5.2의 프리즘 기본값은 기존과 같은 Low입니다. 다른 Claude 5 모델의 프리즘 기본값은 웹 검색에서 Low이고 발언은 API 기본값을 따릅니다. [Anthropic의 추론 수준 안내](https://platform.claude.com/docs/en/build-with-claude/effort)에서 각 단계의 차이를 확인할 수 있습니다.
 
+출력 한도에 도달하면 [발언을 한 번 더 요청](./04-debate-engine.md#claude-발언이-중단된-경우)합니다. 본문을 전혀 받지 못한 경우에만 Low를 지원하는 모델에서 추가 요청의 추론 수준을 Low로 설정합니다. 저장한 설정은 바뀌지 않습니다.
+
 ### 연결 테스트
 
 설정 화면의 **연결 테스트**는 `POST /api/connection-test` 로 "Reply with OK only." 프롬프트를 보내고 지연 시간(`latencyMs`)만 반환합니다. 생성된 내용과 키는 응답에 포함되지 않습니다. 입력란이 비어 있으면 계정에 저장된 키로 테스트합니다.
@@ -102,10 +104,14 @@ sequenceDiagram
 
 호출마다 임시 디렉터리를 만들고 끝나면 삭제합니다. 그 안에:
 
-- `.agents/agents/agora-debater.md` — `tools: []`, `commandExecutionPolicy: off` 인 텍스트 전용 에이전트
+- `.agents/agents/agora-debater.md` — `tools: []`, `commandExecutionPolicy: off` 인 토론 전용 에이전트
 - `.agents/hooks.json` + `deny-tools.cjs` — 모든 `PreToolUse` 를 거부하는 훅
 
-실행 인자: `--agent agora-debater --disable-slash-commands --model <m> --input-format stream-json --output-format stream-json --print-timeout <s>`
+사진을 첨부하면 `agy acp`가 이미지 입력을 지원하는지 확인하고 `session/prompt`에 JPEG와 텍스트를 함께 보냅니다. 사진을 읽기 위한 파일 접근이나 웹 검색을 허용하지 않습니다. 이미지 입력이 지원되지 않으면 해당 AI의 발언에 오류를 표시합니다.
+
+사진이 없을 때는 다음 인자로 실행합니다.
+
+`--agent agora-debater --disable-slash-commands --model <m> --input-format stream-json --output-format stream-json --print-timeout <s>`
 
 - `shell: false`, 최대 출력 1 MiB, 허용 목록 환경변수만 전달 (서버의 AI 키·`NODE_OPTIONS`·ADC 설정은 전달하지 않음)
 - 출력 파싱(`parseCliResponse`): `init` 이벤트 1회, 에이전트 이름 확인, **도구/서브에이전트 실행 이벤트가 있으면 응답 폐기**, `result.status === "SUCCESS"` 필요

@@ -242,7 +242,7 @@ async function searchClaude(model: string, apiKey: string, input: string, signal
       system: SYSTEM,
       messages,
       tools: [{ type: "web_search_20250305", name: "web_search", max_uses: SEARCH_LIMIT }],
-      ...claudeOutput(model, effort, true),
+      ...claudeOutput(model, effort, "search"),
     }, signal);
     for (const part of records(response.content)) {
       if (part.type !== "text" || typeof part.text !== "string") continue;

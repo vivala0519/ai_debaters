@@ -1,0 +1,69 @@
+.debate-photo-picker, .debate-photo-confirm {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.65;
+}
+.debate-photo-picker > span, .debate-photo-confirm > p { flex: 1; word-break: keep-all; }
+.debate-photo-picker > [role="alert"] { color: var(--danger); }
+.debate-photo-select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+.debate-photo-select:hover:not(:disabled) { background: var(--accent-soft); }
+.debate-photo-picker > button:disabled { opacity: .6; }
+.debate-photo-preview {
+  flex: none;
+  width: 54px;
+  height: 54px;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  cursor: zoom-in;
+}
+.debate-photo-preview:hover { border-color: var(--accent); }
+.debate-photo-preview > img { width: 100%; height: 100%; border-radius: 5px; object-fit: contain; }
+.debate-photo-dialog {
+  max-width: 96vw;
+  max-height: 96dvh;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--surface);
+}
+.debate-photo-dialog::backdrop { background: rgba(15, 23, 42, .76); }
+.debate-photo-dialog > img { display: block; max-width: 96vw; max-height: 96dvh; }
+.debate-photo-dialog > .icon-button {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  width: 44px;
+  height: 44px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+}
+.debate-photo-confirm { font-size: 12px; color: var(--text); }
+@media (max-width: 850px) {
+  .debate-photo-select { min-height: 44px; font-size: 14px; }
+  .debate-photo-picker, .debate-photo-confirm { font-size: 13px; }
+}
+@media (max-width: 540px) {
+  .debate-photo-picker { flex-wrap: wrap; gap: 6px 10px; }
+  .debate-photo-picker > span { order: 1; flex-basis: 100%; }
+  .debate-photo-picker > .icon-button { margin-left: auto; }
+  .debate-photo-confirm { align-items: flex-start; }
+}

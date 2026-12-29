@@ -38,13 +38,14 @@ API 키 동기화가 활성이면 `availableProviders` 는 계정에 저장된 �
 
 ### `POST /api/debate`
 
-토론을 실행하고 NDJSON 스트림을 반환합니다 ([이벤트 명세](./04-debate-engine.md#ndjson-이벤트-스트림)). 헤더: `X-Prism-Api-Key-Owner`. 최대 32 KiB, `maxDuration` 240초.
+토론을 실행하고 NDJSON 스트림을 반환합니다 ([이벤트 명세](./04-debate-engine.md#ndjson-이벤트-스트림)). 헤더: `X-Prism-Api-Key-Owner`. 요청 전체는 최대 4 MiB이고 주제와 사진 데이터 URL을 제외한 나머지 본문은 최대 32 KiB입니다. 주제의 글자 수에는 제한이 없지만 모델별 입력 한도가 적용됩니다. `maxDuration`은 240초입니다.
 
 ```jsonc
 {
-  "topic": "주 4일 근무제, 지금 도입해야 할까?",   // 필수, 1~2,000자
+  "topic": "주 4일 근무제, 지금 도입해야 할까?",   // 필수, 공백 외 문자가 있어야 함
   "position": "…",                               // 선택, ≤ 4000자
   "mode": "live",                                // "demo" | "live"
+  "photo": "data:image/jpeg;base64,…",           // 선택, 실시간 토론에만 JPEG 1장
   "research": true,                              // 선택, 실제 AI 웹 검색
   "researchTargets": ["근로 시간", "생산성"],     // 선택, 검색 전 확인한 목록
   "models": { "gpt": "gpt-5.4", "claude": "claude-sonnet-5-5", "gemini": "gemini-3.8-flash" },
@@ -67,6 +68,8 @@ API 키 동기화가 활성이면 `availableProviders` 는 계정에 저장된 �
 | 503 | API 키 저장소 오류 |
 
 스트림을 열기 전에 세 제공자의 자격 증명을 모두 확인하므로, 설정 오류는 HTTP 상태로 즉시 반환됩니다.
+
+`photo`는 브라우저에서 변환을 마친 JPEG 데이터 URL입니다. 서버에서 Base64를 디코딩한 파일 용량(최대 2 MiB), JPEG 형식, 가로와 세로(각각 최대 2,048픽셀), 이미지 손상 여부를 검사합니다. [사진을 첨부한 토론](./04-debate-engine.md#사진을-첨부한-토론)을 참고하세요.
 
 `researchTargets`는 실시간 모드에서 `research`가 참일 때만 허용합니다. 항목은 중복 없이 최대 16개이며 각 160자, 합계 2,000자까지입니다. 생략하거나 빈 배열을 보내면 주제 전체를 조사합니다. [항목별 웹 검색 동작](./04-debate-engine.md#항목별-웹-검색)을 참고하세요.
 

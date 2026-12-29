@@ -26,7 +26,7 @@
 | OAuth 탈취 | PKCE S256, state·nonce 일회성, 리다이렉트 URI 일치, ID 토큰 검증, completion 티켓 소유 증명 | [`chatgpt-auth.ts`](../../src/lib/server/chatgpt-auth.ts) |
 | 로컬 토큰 파일 유출 | AES-256-GCM 암호화, 0600 권한, `.gitignore`·`.vercelignore`·빌드 추적 제외 | [`chatgpt-store.ts`](../../src/lib/server/chatgpt-store.ts), [`next.config.ts`](../../next.config.ts) |
 | 기록 중계 남용 | 로컬 전용, HTTPS 고정 대상, 세션 토큰 외 미전달, 상위 헤더 미전달 | [`history-relay.ts`](../../src/lib/server/history-relay.ts) |
-| 대용량 요청 DoS | 스트리밍 읽기 중 바이트 상한 (32 KiB / 8 KiB / 4 MiB) | 각 라우트 |
+| 대용량 요청 DoS | 스트리밍 읽기 중 바이트 상한 (32 KiB / 8 KiB / 4 MiB), 토론 요청은 전체 4 MiB, 주제와 사진을 제외한 본문 32 KiB, JPEG 2 MiB까지 허용 | 각 라우트 |
 | 서비스 워커 캐시 오염 | 오프라인 페이지만 캐시, API·RSC·비탐색 요청 미개입, 엄격한 CSP | [`public/sw.js`](../../public/sw.js) |
 
 ## 지켜야 할 불변 조건

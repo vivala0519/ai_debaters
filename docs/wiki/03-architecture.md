@@ -84,7 +84,7 @@ flowchart TD
 
 | 파일 | 역할 |
 |---|---|
-| [`input.ts`](../../src/lib/server/input.ts) | 요청 크기 제한(32 KiB) JSON 읽기, `validateDebateRequest`, `resolveSettings` |
+| [`input.ts`](../../src/lib/server/input.ts) | JSON 읽기(기본 32 KiB, 토론 전체 4 MiB), `readDebateRequest` 사진 검사, `validateDebateRequest`, `resolveSettings` |
 | [`debate-engine.ts`](../../src/lib/server/debate-engine.ts) | 시스템 프롬프트, 라운드별 프롬프트, `runDebate` |
 | [`providers.ts`](../../src/lib/server/providers.ts) | OpenAI/Anthropic/Gemini HTTP 호출과 응답 파싱 |
 | [`plan-stream.ts`](../../src/lib/server/plan-stream.ts) | ChatGPT 플랜 SSE 응답 파싱 |

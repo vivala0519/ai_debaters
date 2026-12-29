@@ -1,7 +1,6 @@
-import { MAX_TOPIC_LENGTH } from "./debate";
-
 export const MAX_RESEARCH_TARGETS = 16;
 export const MAX_RESEARCH_TARGET_LENGTH = 160;
+const MAX_RESEARCH_TARGETS_TOTAL_LENGTH = 2_000;
 
 const key = (value: string) => value.trim().normalize("NFC").toLowerCase();
 
@@ -28,7 +27,7 @@ export function researchTargetsError(targets: readonly string[]): string {
   if (targets.some(value => value.length > MAX_RESEARCH_TARGET_LENGTH)) {
     return `검색 항목 하나당 ${MAX_RESEARCH_TARGET_LENGTH}자 이내로 입력해 주세요.`;
   }
-  if (targets.join("").length > MAX_TOPIC_LENGTH) return "검색 항목을 모두 합쳐 2,000자 이내로 입력해 주세요.";
+  if (targets.join("").length > MAX_RESEARCH_TARGETS_TOTAL_LENGTH) return "검색 항목을 모두 합쳐 2,000자 이내로 입력해 주세요.";
   if (new Set(targets.map(key)).size !== targets.length) return "중복된 검색 항목을 지워 주세요.";
   return "";
 }
@@ -69,6 +68,8 @@ function splitList(text: string): string[] {
 /** Suggest a list for review. Ambiguous prose stays a single topic. */
 export function suggestResearchTargets(topic: string): string[] {
   const text = topic.trim();
+  // A pasted document should default to whole-topic search, not an invalid list.
+  if (text.length > MAX_RESEARCH_TARGETS_TOTAL_LENGTH) return [];
   const entries = text.split(marker);
   // The part before the first marker describes the task.
   const numbered = entries.length >= 3;

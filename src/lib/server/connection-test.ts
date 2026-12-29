@@ -46,6 +46,7 @@ export async function testProviderConnection(input: ConnectionTestRequest, signa
     system: "This is an API connection test. Reply with OK only.",
     prompt: "Reply with OK only.",
     signal,
+    connectionTest: true,
     timeoutMs: 25_000,
     authMode: input.gptAuthMode,
     geminiAuthMode: input.geminiAuthMode,

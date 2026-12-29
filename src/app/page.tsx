@@ -6,19 +6,21 @@ import ReactMarkdown from "react-markdown";
 import { ArrowDownToLine, ArrowRight, ArrowUpRight, Check, CheckCheck, ChevronRight, CircleHelp, Copy, FlaskConical, History, Layers3, Lightbulb, LoaderCircle, Menu, MessageSquare, MessageSquareText, RotateCcw, Settings2, Shuffle, Sparkles, Square, Trash2, X } from "lucide-react";
 import { Sidebar } from "@/components/sidebar";
 import { PrismSymbol, ProviderMark } from "@/components/brand";
-import { MAX_TOPIC_LENGTH, PROVIDERS, type DebateEvent, type DebateMessage, type DebateMode, type DebateRound, type ProductResearch, type ProviderId, type ResearchItem } from "@/lib/debate";
+import { PROVIDERS, type DebateEvent, type DebateMessage, type DebateMode, type DebateRound, type ProductResearch, type ProviderId, type ResearchItem } from "@/lib/debate";
 import { summarizeResearchItems } from "@/lib/research";
 import { debateMarkdown, readSettings, type SavedDebate } from "@/lib/client-store";
 import { notifyDebateComplete } from "@/lib/pwa";
 import { useDebateHistory } from "@/lib/use-debate-history";
 import { useSiteUser } from "@/components/site-user-provider";
 import { DebateStartDialog } from "@/components/debate-start-dialog";
+import { PhotoPicker, PhotoPreview, useDebatePhoto } from "@/components/debate-photo";
 import { ProductResearchResults } from "@/components/product-research";
 import { prepareDebateStart, type DebateStartConfiguration, type PreparedDebateStart } from "@/lib/debate-start";
 import type { DebateRequest } from "@/lib/debate";
 
 type StartReview = {
   topic: string;
+  photo?: string;
   position: string;
   mode: DebateMode;
   research: boolean;
@@ -49,6 +51,8 @@ const PREVIEW = [
 export default function StudioPage() {
   const user = useSiteUser();
   const [topic, setTopic] = useState("");
+  const attachment = useDebatePhoto();
+  const [resultPhoto, setResultPhoto] = useState<string>();
   const [position, setPosition] = useState("");
   const [mode, setMode] = useState<DebateMode>("live");
   const [researchEnabled, setResearchEnabled] = useState(false);
@@ -59,6 +63,7 @@ export default function StudioPage() {
   const historySync = useDebateHistory();
   const history = historySync.history;
   const [messages, setMessages] = useState<DebateMessage[]>([]);
+  const [retryingId, setRetryingId] = useState<string>();
   const [activeRound, setActiveRound] = useState<DebateRound>(1);
   const [currentRound, setCurrentRound] = useState<DebateRound>(1);
   const [running, setRunning] = useState(false);
@@ -93,6 +98,7 @@ export default function StudioPage() {
     let disposed = false;
     let pending: AbortController | null = null;
     const scope = {}; connectionScopeRef.current = scope;
+    attachment.clear(); setResultPhoto(undefined);
     setRunning(false); setResearching(false); setResearchFindings([]); setResearchProgress({}); setLiveReady(false); setAvailableProviders([]);
     startReviewRef.current = null; setStartReview(null);
     async function refresh() {
@@ -169,12 +175,14 @@ export default function StudioPage() {
   function notify(message: string) { setToast(message); }
   function newDebate() {
     if (running) return notify("진행 중인 토론을 먼저 중지해주세요.");
+    closeStartReview(); attachment.clear(); setResultPhoto(undefined);
     setTopic(""); setPosition(""); setMode("live"); setMessages([]); setResult(null); setError(""); setCompletedRounds([]); setActiveRound(1); setCurrentRound(1); setMobileMenu(false);
     setResearchEnabled(false); setResearching(false); setResearchFindings([]); setResearchProgress({});
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
   function selectDebate(debate: SavedDebate) {
     if (running) return notify("진행 중인 토론을 먼저 중지해주세요.");
+    closeStartReview(); attachment.clear(); setResultPhoto(undefined);
     setTopic(debate.topic); setPosition(debate.position); setMode(debate.mode); setMessages(debate.messages); setResult(debate); setError("");
     setResearchEnabled(!!debate.research?.length); setResearching(false); setResearchFindings(debate.research ?? []); setResearchProgress({});
     const rounds = ROUND_INFO.filter(r => PROVIDERS.every(p => debate.messages.some(m => m.round === r.id && m.providerId === p.id))).map(r => r.id);
@@ -192,6 +200,7 @@ export default function StudioPage() {
       await historySync.remove(debate.id);
       if (activeOwnerRef.current !== owner) return;
       if (displayedResultId.current === debate.id) {
+        setResultPhoto(undefined);
         setResult(null); setMessages([]); setResearchFindings([]); setResearchProgress({}); setCompletedRounds([]);
         setActiveRound(1); setCurrentRound(1);
       }
@@ -210,6 +219,7 @@ export default function StudioPage() {
   }
   function fillExample(index: number) {
     if (running) return;
+    attachment.clear();
     const example = EXAMPLES[index % EXAMPLES.length]; setTopic(example.topic); setPosition(example.position); setError("");
   }
 
@@ -245,6 +255,7 @@ export default function StudioPage() {
         configuration = data;
       }
       const prepared = prepareDebateStart(pending.topic, pending.position, pending.mode, settings, configuration);
+      if (pending.photo) prepared.request.photo = pending.photo;
       if (pending.research) prepared.request.research = true;
       if (!current()) return;
       const ready = { ...pending, prepared, loading: false };
@@ -259,7 +270,7 @@ export default function StudioPage() {
   }
 
   function reviewDebate() {
-    if (controllerRef.current || running || startReviewRef.current) return;
+    if (controllerRef.current || running || startReviewRef.current || attachment.processing || attachment.error) return;
     if (historySync.clearing) { notify("기록 삭제가 끝난 뒤 시작해주세요."); return; }
     const ownerId = user?.id;
     const scope = connectionScopeRef.current;
@@ -267,7 +278,7 @@ export default function StudioPage() {
     const inputTopic = topic.trim();
     if (!inputTopic) { setError("토론 주제를 입력해주세요."); return; }
     setError("");
-    void loadStartReview({ topic: inputTopic, position: position.trim(), mode, research: mode === "live" && researchEnabled, ownerId, scope, prepared: null, loading: true, error: "" });
+    void loadStartReview({ topic: inputTopic, photo: mode === "live" ? attachment.photo : undefined, position: position.trim(), mode, research: mode === "live" && researchEnabled, ownerId, scope, prepared: null, loading: true, error: "" });
   }
 
   function confirmDebate(targets: string[]) {
@@ -287,10 +298,12 @@ export default function StudioPage() {
     if (historySync.clearing) { notify("기록 삭제가 끝난 뒤 시작해주세요."); return; }
     const inputTopic = input.topic; const inputPosition = input.position; const selectedMode = input.mode;
     setTopic(inputTopic); setPosition(inputPosition); setMode(selectedMode);
+    setResultPhoto(input.photo);
     setMessages([]); setResult(null); setError(""); setRunning(true); setActiveRound(1); setCurrentRound(1); setCompletedRounds([]);
     setResearching(input.research === true); setResearchFindings([]); setResearchProgress({});
     const controller = new AbortController(); controllerRef.current = controller;
-    let debateId = crypto.randomUUID() as string; const collected: DebateMessage[] = []; let status: SavedDebate["status"] = "error"; let receivedComplete = false;
+    let debateId = crypto.randomUUID() as string; let status: SavedDebate["status"] = "error"; let receivedComplete = false;
+    const collected = new Map<string, DebateMessage>();
     const findings = new Map<ProviderId, ProductResearch>();
     let progress: Partial<Record<ProviderId, ResearchItem[]>> = {};
     const createdAt = new Date().toISOString();
@@ -317,7 +330,14 @@ export default function StudioPage() {
         setResearchFindings([...findings.values()]);
       }
       if (event.type === "round-start") { setResearching(false); setCurrentRound(event.round); setActiveRound(event.round); }
-      if (event.type === "message") { collected.push(event.message); setMessages([...collected]); }
+      if (event.type === "message-retry" || event.type === "message") {
+        // Keep the first text if the user stops. A completed retry replaces it in place.
+        const { message } = event;
+        collected.set(message.id, message);
+        setMessages([...collected.values()]);
+        if (event.type === "message-retry") setRetryingId(message.id);
+        else setRetryingId(id => id === message.id ? undefined : id);
+      }
       if (event.type === "round-complete") setCompletedRounds(prev => [...prev, event.round]);
       if (event.type === "complete") { receivedComplete = true; status = event.hasErrors ? "error" : "complete"; }
       if (event.type === "error") throw new Error(event.message);
@@ -326,7 +346,12 @@ export default function StudioPage() {
       // Execute the same models and connection modes that the user reviewed.
       const response = await fetch("/api/debate", { method: "POST", headers: { "Content-Type": "application/json", "X-Prism-Api-Key-Owner": ownerId }, body: JSON.stringify(input), signal: controller.signal });
       if (!stillCurrent()) { await response.body?.cancel(); return; }
-      if (!response.ok) { const data = await response.json().catch(() => ({})); refreshConnectionsRef.current(); throw new Error(data.error || "토론 요청을 처리하지 못했습니다. 잠시 후 다시 시도해주세요."); }
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        if (response.status === 413) throw new Error(data.error || "전송할 내용이 너무 큽니다. 주제나 첨부 사진의 크기를 줄여주세요.");
+        refreshConnectionsRef.current();
+        throw new Error(data.error || "토론 요청을 처리하지 못했습니다. 잠시 후 다시 시도해주세요.");
+      }
       if (!response.body) throw new Error("응답 스트림을 열 수 없습니다.");
       const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = "";
       while (true) {
@@ -347,7 +372,7 @@ export default function StudioPage() {
     } finally {
       if (controllerRef.current === controller) controllerRef.current = null;
       if (stillCurrent()) {
-        setRunning(false); setResearching(false);
+        setRunning(false); setResearching(false); setRetryingId(undefined);
         const savedFindings = PROVIDERS.flatMap(provider => {
           if (provider.id === "gemini") return [];
           const finding = findings.get(provider.id);
@@ -355,9 +380,9 @@ export default function StudioPage() {
           const items = progress[provider.id];
           return items?.some(item => item.status === "verified") ? [summarizeResearchItems(provider.id, items)] : [];
         });
-        const debate: SavedDebate = { id: debateId, topic: inputTopic, position: inputPosition, mode: selectedMode, createdAt, messages: collected, status, ...(savedFindings.length ? { research: savedFindings } : {}) };
+        const debate: SavedDebate = { id: debateId, topic: inputTopic, position: inputPosition, mode: selectedMode, createdAt, messages: [...collected.values()], status, ...(savedFindings.length ? { research: savedFindings } : {}) };
         setResult(debate);
-        if (collected.length || savedFindings.some(finding => finding.status === "complete")) {
+        if (collected.size || savedFindings.some(finding => finding.status === "complete")) {
           void historySync.save(debate).catch(() => notify("기록 동기화를 완료하지 못했습니다. 기록 창에서 상태를 확인해주세요."));
         }
         if (receivedComplete && debate.status === "complete") void notifyDebateComplete(inputTopic, debateId);
@@ -391,17 +416,19 @@ export default function StudioPage() {
             <div className="topic-field">
               <div className="field-label-row">
                 <label htmlFor="topic">토론 주제 <span>*</span></label>
-                <span id="topic-count">{topic.length.toLocaleString("ko-KR")} / {MAX_TOPIC_LENGTH.toLocaleString("ko-KR")}</span>
+                <span id="topic-count">{topic.length.toLocaleString("ko-KR")}자</span>
               </div>
               <textarea id="topic" rows={2} aria-describedby="topic-count" value={topic} onChange={e => setTopic(e.target.value)}
-                maxLength={MAX_TOPIC_LENGTH} disabled={running} required autoComplete="off"/>
+                onPaste={mode === "live" && !running ? attachment.paste : undefined}
+                disabled={running} required autoComplete="off"/>
+              {mode === "live" && <PhotoPicker attachment={attachment} disabled={running || !!startReview}/>}
             </div>
             <div className="position-field"><div className="field-label-row"><label htmlFor="position">나의 입론 (선택)</label></div><textarea id="position" placeholder="" value={position} onChange={e => setPosition(e.target.value)} maxLength={4000} disabled={running}/><span className="char-count">{position.length.toLocaleString()} / 4,000</span></div>
             {mode === "live" && <label className="product-research-option">
               <input type="checkbox" checked={researchEnabled} onChange={event => setResearchEnabled(event.target.checked)} disabled={running}/>
               <span><strong>웹 검색 사용</strong><small>각 AI가 자료를 찾아 출처를 표시합니다. 시작 전 확인 창에서 검색할 항목을 나눌 수 있습니다.</small></span>
             </label>}
-            <div className="composer-footer">{running ? <button className="stop-button" type="button" onClick={() => controllerRef.current?.abort()}><Square size={13}/>토론 중지</button> : <button className="primary-button" type="submit">토론 시작하기<ArrowUpRight size={17}/></button>}</div>
+            <div className="composer-footer">{running ? <button className="stop-button" type="button" onClick={() => controllerRef.current?.abort()}><Square size={13}/>토론 중지</button> : <button className="primary-button" type="submit" disabled={attachment.processing || !!attachment.error}>토론 시작하기<ArrowUpRight size={17}/></button>}</div>
           </form>
           <aside className="participants-card"><div className="panel-heading"><h2>토론 패널</h2><span>3 PARTICIPANTS</span></div><div className="provider-list">{PROVIDERS.map(provider => <div className="provider-row" key={provider.id}><ProviderMark id={provider.id}/><div className="provider-info"><strong>{provider.name}<span>{provider.company}</span></strong><p>{{ gpt: "논리적 분석과 균형 잡힌 시각", claude: "깊이 있는 사고와 섬세한 해석", gemini: "다각적 탐색과 새로운 연결" }[provider.id]}</p></div><span className="participant-status" title={mode === "demo" ? "데모 패널" : availableProviders.includes(provider.id) ? "연결 설정됨" : "연결 설정 필요"}><span/></span></div>)}</div><div className="panel-note"><span className="note-stars"><Sparkles size={17}/></span></div></aside>
         </div>
@@ -427,8 +454,9 @@ export default function StudioPage() {
               </button>
             </div>}</div>
           {hasResults ? <>
-            <div className="debate-topic-strip"><span
-                className="quote-symbol">“</span><strong>{result?.topic ?? topic}</strong><span
+            <div className="debate-topic-strip">
+              {resultPhoto ? <PhotoPreview photo={resultPhoto}/> : <span className="quote-symbol">“</span>}
+              <strong>{result?.topic ?? topic}</strong><span
                 className="small-badge">{result?.mode === "live" || (running && mode === "live") ? "LIVE AI" : "DEMO"}</span>
             </div>
             {(researching || researchFindings.length > 0 || Object.keys(researchProgress).length > 0) &&
@@ -445,22 +473,32 @@ export default function StudioPage() {
             <div id="round-panel" role="tabpanel" aria-labelledby={`round-tab-${activeRound}`}
                  className="opinion-grid">{PROVIDERS.map(provider => {
               const message = messages.find(m => m.providerId === provider.id && m.round === activeRound);
+              const retrying = running && message && retryingId === message.id;
+              const partial = message?.status === "error" && !!message.content;
+              const label = !message ? (running && activeRound === currentRound ? "생각하는 중" : "대기 중")
+                : retrying ? (partial ? "이어서 작성 중" : "다시 작성 중")
+                : partial ? "미완성 답변" : message.status === "error" ? "응답 오류" : "발언 완료";
               return <article className={`opinion-card ${provider.id}`} key={provider.id}>
-                <div className="opinion-header"><ProviderMark id={provider.id}
-                                                              small/><strong>{provider.name}</strong><span>{message ? message.status === "error" ? "응답 오류" : "발언 완료" : running && activeRound === currentRound ? "생각하는 중" : "대기 중"}</span>
+                <div className="opinion-header">
+                  <ProviderMark id={provider.id} small/><strong>{provider.name}</strong><span role="status">{label}</span>
                 </div>
-                {message ? <div className={`markdown-content ${message.status === "error" ? "failed-message" : ""}`}>
-                      <ReactMarkdown>{message.content || message.error || "응답을 받지 못했습니다."}</ReactMarkdown></div> :
+                {message ? <>
+                  {message.content && <div className="markdown-content"><ReactMarkdown>{message.content}</ReactMarkdown></div>}
+                  {retrying ? <p className="opinion-retry">
+                    <LoaderCircle className="spin" size={14}/>출력 한도에 도달해 한 번 더 요청했습니다.
+                  </p> : partial ? <p className="opinion-partial">{message.error || "답변이 끝나기 전에 중단되었습니다."}</p>
+                    : !message.content && <p className="markdown-content failed-message">{message.error || "응답을 받지 못했습니다."}</p>}
+                </> :
                     <div className="thinking-state">{running && activeRound === currentRound ? <>
                       <div className="thinking-dots"><i/><i/><i/></div>
                       <strong>{ROUND_INFO[activeRound - 1].description}</strong><p>{provider.name}가 의견을 준비하고
                       있습니다.</p></> : <><MessageSquareText size={25}/><p>이 라운드의 발언을 기다리고 있습니다.</p></>}</div>}
                 <div className="opinion-footer"><span className={`provider-color-dot ${provider.id}`}/>{activeRound}라운드
-                  · {ROUND_INFO[activeRound - 1].title}{message?.status === "complete" &&
+                  · {ROUND_INFO[activeRound - 1].title}{message?.content &&
                       <button className="icon-button" aria-label={`${provider.name} 발언 복사`} title="발언 복사"
                               onClick={async () => {
                                 try {
-                                  await navigator.clipboard.writeText(message.content);
+                                  await navigator.clipboard.writeText(partial ? `[미완성 답변]\n${message.content}` : message.content);
                                   notify("발언을 복사했습니다.");
                                 } catch {
                                   notify("복사하지 못했습니다.");
@@ -471,7 +509,7 @@ export default function StudioPage() {
             </>}
             {result && <div className="completion-note"><CheckCheck
                 size={17}/><span>{result.status === "complete" ? "서로 다른 관점이 당신의 다음 생각으로 이어지길 바랍니다." : "수신한 발언을 확인하거나 같은 주제로 토론을 다시 시작할 수 있습니다."}</span>
-              <button className="text-button" onClick={reviewDebate}><RotateCcw size={13}/>다시 토론하기</button>
+              <button className="text-button" onClick={reviewDebate} disabled={attachment.processing || !!attachment.error}><RotateCcw size={13}/>다시 토론하기</button>
             </div>}</> : <>
           </>}
         </section>
@@ -479,7 +517,7 @@ export default function StudioPage() {
       </div>
     </main>
     <DebateStartDialog open={!!startReview} loading={startReview?.loading ?? false} error={startReview?.error || ""} mode={startReview?.mode || mode} topic={startReview?.topic || ""} research={startReview?.research ?? false} geminiPlan={startReview?.prepared?.request.geminiAuthMode === "antigravity"}
-      participants={startReview?.prepared?.participants || []} onClose={closeStartReview} onConfirm={confirmDebate}
+      photo={startReview?.photo} participants={startReview?.prepared?.participants || []} onClose={closeStartReview} onConfirm={confirmDebate}
       onRetry={() => { if (startReviewRef.current) void loadStartReview(startReviewRef.current); }}/>
     <dialog ref={historyRef} className="history-dialog" aria-labelledby="history-title">
       <div className="dialog-header"><div><span className="eyebrow">YOUR PERSPECTIVES</span><h2 id="history-title">나의 토론 기록</h2></div><button ref={historyCloseRef} className="icon-button" onClick={() => historyRef.current?.close()} aria-label="기록 닫기"><X size={20}/></button></div>

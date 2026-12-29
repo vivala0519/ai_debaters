@@ -25,7 +25,7 @@
 ```ts
 {
   id: string;              // [A-Za-z0-9_-]{1,128}
-  topic: string;           // ≤ 2000
+  topic: string;           // 공백 외 문자가 있어야 함
   position: string;        // ≤ 4000
   mode: "demo" | "live";
   createdAt: string;       // ISO, 현재+5분 이내

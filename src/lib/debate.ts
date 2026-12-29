@@ -4,8 +4,6 @@ export type ProviderId = "gpt" | "claude" | "gemini";
 export type DebateRound = 1 | 2 | 3;
 export type DebateMode = "demo" | "live";
 
-export const MAX_TOPIC_LENGTH = 2_000;
-
 export interface Provider {
   id: ProviderId;
   name: string;
@@ -63,6 +61,8 @@ export interface DebateRequest {
   topic: string;
   position: string;
   mode: DebateMode;
+  /** JPEG data URL for this debate only. Never include it in saved history. */
+  photo?: string;
   research?: boolean;
   researchTargets?: string[];
   credentials?: Partial<Record<ProviderId, string>>;
@@ -79,6 +79,7 @@ export type DebateEvent =
   | { type: "research-progress"; providerId: ProviderId; item: ResearchItem }
   | { type: "research-result"; finding: ProductResearch }
   | { type: "round-start"; round: DebateRound }
+  | { type: "message-retry"; message: DebateMessage }
   | { type: "message"; message: DebateMessage }
   | { type: "round-complete"; round: DebateRound }
   | { type: "complete"; debateId: string; hasErrors: boolean }

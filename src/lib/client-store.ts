@@ -100,7 +100,8 @@ export function debateMarkdown(debate: SavedDebate) {
   for (const round of findings && !debate.messages.length ? [] : ROUNDS) {
     sections.push(`## ${round.id}라운드 · ${round.title}`);
     for (const message of debate.messages.filter(item => item.round === round.id)) {
-      sections.push(`### ${providerName(message.providerId)}\n\n${message.content}${message.status === "error" ? `\n\n오류: ${message.error ?? "응답 실패"}` : ""}`);
+      const partial = message.status === "error" && !!message.content;
+      sections.push(`### ${providerName(message.providerId)}${partial ? " · 미완성 답변" : ""}\n\n${message.content}${message.status === "error" ? `\n\n오류: ${message.error ?? "응답 실패"}` : ""}`);
     }
   }
   return `${sections.join("\n\n")}\n`;

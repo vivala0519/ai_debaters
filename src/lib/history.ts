@@ -1,4 +1,4 @@
-import { MAX_TOPIC_LENGTH, type DebateMessage, type DebateMode, type ProductResearch, type ProviderId } from "./debate";
+import type { DebateMessage, DebateMode, ProductResearch, ProviderId } from "./debate";
 import { MAX_SAVED_RESEARCH_CONTENT_LENGTH, MAX_SAVED_RESEARCH_SOURCES, MAX_RESEARCH_TITLE_LENGTH, safeResearchSource } from "./research";
 
 export type SavedDebate = {
@@ -91,6 +91,7 @@ export function validSavedResearch(value: unknown): ProductResearch[] | undefine
 
 export function parseHistoryDebate(value: unknown, now = Date.now()): SavedDebate {
   allowed(value, ["id", "topic", "position", "mode", "createdAt", "messages", "status", "research"]);
+  if (typeof value.topic !== "string" || !value.topic.trim()) throw new HistoryInputError();
   if (value.mode !== "demo" && value.mode !== "live") throw new HistoryInputError();
   if (value.status !== "complete" && value.status !== "stopped" && value.status !== "error") throw new HistoryInputError();
   const createdAt = text(value.createdAt, 40, true);
@@ -118,7 +119,7 @@ export function parseHistoryDebate(value: unknown, now = Date.now()): SavedDebat
     if (new Set(research.map(finding => finding.providerId)).size !== research.length) throw new HistoryInputError();
   }
   const debate: SavedDebate = {
-    id: identifier(value.id), topic: text(value.topic, MAX_TOPIC_LENGTH, true), position: text(value.position, 4000),
+    id: identifier(value.id), topic: value.topic, position: text(value.position, 4000),
     mode: value.mode, createdAt: new Date(timestamp).toISOString(), messages, status: value.status,
     ...(research?.length ? { research } : {}),
   };

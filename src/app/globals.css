@@ -78,7 +78,22 @@
   line-height: 1.75;
 }
 .debate-topic-strip strong, .debate-start-topic > strong { white-space: pre-wrap; }
-.debate-topic-strip strong { min-width: 0; overflow-wrap: anywhere; }
+.debate-topic-strip strong { min-width: 0; overflow-wrap: anywhere; max-height: min(12em, 32dvh); overflow-y: auto; }
+.opinion-retry, .opinion-partial {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 14px 14px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  color: var(--warning);
+  background: var(--warning-soft);
+}
+.opinion-retry { color: var(--accent-text); background: var(--accent-soft); }
+.opinion-retry svg { flex-shrink: 0; }
 .guide-page article p { font-size: 12px; }
 
 /* Mobile layouts share readable text, reachable controls and safe screen edges. */
@@ -253,6 +268,7 @@
   .preview-grid .provider-mark.small { width: 32px; height: 32px; }
   .preview-grid .provider-mark.small svg { width: 21px; height: 21px; }
   .markdown-content { padding: 0 18px 20px; font-size: 16px; line-height: 1.85; }
+  .opinion-retry, .opinion-partial { font-size: 14px; }
   .markdown-content h1, .markdown-content h2, .markdown-content h3 { font-size: 18px; line-height: 1.6; }
   .markdown-content ol, .markdown-content ul { padding-left: 22px; }
   .markdown-content code { font-size: 14px; }
